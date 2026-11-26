@@ -442,6 +442,8 @@ DSH_PIN_TARGET=127.0.0.1:3092 node test/e2e/panel-section.mjs
 - 图标列：隐藏标题文字/计数与面板行的 `[class*="panelTitle"]`，行内容居中；面板图钉 `display:none`（与宿主 rail 一致，
   44px 放不下两枚图标）。
 - 图标列只保留 Logo：外壳 `overflow:hidden`、行 `overflow:hidden`、`span[class*="panelGlyph"]` 钉成 16×16 且 `overflow:hidden`；
+  行按钮与 `panelEntry` 上除图标/标题/注入图钉之外的子节点一律 `display:none` —— dsh-todo 把番茄倒计时 `span.todo-row-timer`
+  直接挂到行按钮上，不改这条会露在 44px 列里被裁成「0:0」；
   逐行把图标里「不含 svg 的叶子节点」（插件自绘的角标/未读计数）打上 `data-dsh-pin-glyph-hidden` 并 `display:none`，切走布局或卸载时复原。
   没有 svg 的纯文字 Logo 不处理。
 - 图标列的悬浮名称：自绘 `.dsh-pin-tip`（`data-dsh-pin-tip`），定位在插件列右缘 +8px，`role=tooltip`、`pointer-events:none`；

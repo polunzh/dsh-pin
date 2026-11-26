@@ -212,18 +212,32 @@ if (section) {
   })()`);
   check('并排·图标：悬停显示插件名称 tooltip，离开即消失', tip.shown?.text === tip.label && tip.gone === true && tip.shown.x > 0, JSON.stringify(tip));
 
-  // 第三方角标：图标列里只留 Logo（无 svg 的角标节点被隐藏），切走恢复
-  const glyph = await cdp.evaluate(`(async () => {
-    const glyph = document.querySelector('nav[class*="panelList"] span[class*="panelGlyph"]');
+  // 第三方角标与运行时覆盖：图标列里只留 Logo，切走恢复
+  const overlays = await cdp.evaluate(`(async () => {
+    const row = document.querySelector('nav[class*="panelList"] button[class*="panelRow"]');
+    const entry = row.closest('[class*="panelEntry"]');
+    const glyph = row.querySelector('span[class*="panelGlyph"]');
     const badge = document.createElement('span');
     badge.id = 'dsh-pin-probe-badge';
     badge.textContent = '99+';
     glyph.appendChild(badge);
+    const timer = document.createElement('span');
+    timer.id = 'dsh-pin-probe-timer';
+    timer.textContent = '12:34';
+    row.appendChild(timer);
+    const chip = document.createElement('span');
+    chip.id = 'dsh-pin-probe-chip';
+    chip.textContent = '3';
+    entry.appendChild(chip);
     await new Promise((r) => setTimeout(r, 400));
-    const hidden = getComputedStyle(badge).display === 'none';
-    return { hidden };
+    const display = (id) => getComputedStyle(document.getElementById(id)).display;
+    return { badge: display('dsh-pin-probe-badge'), timer: display('dsh-pin-probe-timer'), chip: display('dsh-pin-probe-chip') };
   })()`);
-  check('并排·图标：插件角标/计数被隐藏，只保留 Logo', glyph.hidden === true, JSON.stringify(glyph));
+  check(
+    '并排·图标：插件角标、行内计时器、行外计数都被隐藏，只保留 Logo',
+    overlays.badge === 'none' && overlays.timer === 'none' && overlays.chip === 'none',
+    JSON.stringify(overlays),
+  );
   check('并排·图标：偏好写入 localStorage', icons.localStorageValue === 'columns-icons', String(icons.localStorageValue));
 
   /* ---------- 3. 并排 · 文字 ---------- */
@@ -234,8 +248,16 @@ if (section) {
   check('并排·文字：插件列 160px、工作区在其右侧', labels.section?.w === 160 && labels.region.x === labels.section.x + labels.section.w + 9, JSON.stringify({ section: labels.section, region: labels.region }));
   check('并排·文字：插件名可见、图钉恢复', labels.titleDisplay === 'block' && labels.pinDisplay !== 'none', `title=${labels.titleDisplay} pin=${labels.pinDisplay}`);
   check('并排·文字：角标恢复、行上有原生 title', labels.rowTooltipAttr === true && labels.rowTitle !== null, `title=${labels.rowTitle}`);
-  const badgeBack = await cdp.evaluate(`(() => { const b = document.getElementById('dsh-pin-probe-badge'); const shown = b ? getComputedStyle(b).display !== 'none' : true; b?.remove(); return shown; })()`);
-  check('并排·文字：角标节点恢复显示', badgeBack === true);
+  const overlaysBack = await cdp.evaluate(`(() => {
+    const ids = ['dsh-pin-probe-badge', 'dsh-pin-probe-timer', 'dsh-pin-probe-chip'];
+    const shown = ids.map((id) => {
+      const node = document.getElementById(id);
+      return node ? getComputedStyle(node).display !== 'none' : true;
+    });
+    for (const id of ids) document.getElementById(id)?.remove();
+    return shown.every(Boolean);
+  })()`);
+  check('并排·文字：角标、计时器、行外计数恢复显示', overlaysBack === true);
 
   /* ---------- 4. 回到堆叠 ---------- */
   await cdp.evaluate(`document.querySelectorAll('.dsh-pin-settings-choice')[0]?.click()`);

@@ -61,7 +61,7 @@
    - `scrollArea`：`grid-template-columns: 4px var(--dsh-pin-plugin-col) 9px minmax(0,1fr) calc(var(--dsh-sidebar-inline-padding) - 2px)`。
    - 插件区外壳（已有 `[data-dsh-pin-panel-section]`）：`grid-column: 2; grid-row: 2`。
    - 宿主工作区 `div[class*="regionArea"]`：`grid-column: 4; grid-row: 2 / span 3`。
-3. `并排 · 图标`（44px）时：标题、计数与折叠箭头都隐藏，面板图钉隐藏（与宿主 rail 一致）、行内容居中；外壳、行和图标盒都 `overflow:hidden`，图标盒钉成 16×16。第三方插件在图标旁边画的角标/计数（未读数、99+、超大 Logo）会把 44px 撑破，所以逐行把图标里「不含 svg 的叶子节点」隐藏（`data-dsh-pin-glyph-hidden` 标记，切走时复原），只留 Logo；纯文字当 Logo 的插件不动。图标列没有文字，悬停用自绘 `.dsh-pin-tip` tooltip 显示插件名（定位在插件列右缘，`pointer-events:none`，指针离开/滚动/切换布局即隐藏），不再依赖原生 `title`。`并排 · 文字`（160px）保持宿主原有行排版，仍用原生 `title` 补被截断的名字。
+3. `并排 · 图标`（44px）时：标题、计数与折叠箭头都隐藏，面板图钉隐藏（与宿主 rail 一致）、行内容居中；外壳、行和图标盒都 `overflow:hidden`，图标盒钉成 16×16。第三方插件在图标旁边画的角标/计数（未读数、99+）和挂到行按钮上的计时器（dsh-todo 的番茄倒计时 `span.todo-row-timer`）会把 44px 撑破，所以逐行把图标里「不含 svg 的叶子节点」隐藏（`data-dsh-pin-glyph-hidden` 标记，切走时复原），并把行/`panelEntry` 上除图标、标题、注入图钉之外的子节点一律 `display:none`，只留 Logo；纯文字当 Logo 的插件不动。图标列没有文字，悬停用自绘 `.dsh-pin-tip` tooltip 显示插件名（定位在插件列右缘，`pointer-events:none`，指针离开/滚动/切换布局即隐藏），不再依赖原生 `title`。`并排 · 文字`（160px）保持宿主原有行排版，仍用原生 `title` 补被截断的名字。
 4. 只写一个属性加一个自定义属性，React 不管这两者，重渲染不会抹掉；宿主重建 `scrollArea` 时由现有 `MutationObserver` 重新同步。切回上下堆叠 = 删掉这两个东西，宿主网格按自己的 CSS 复原。
 
 不满足契约（找不到工作区分支、`scrollArea` 结构变化、rail 模式）时不进入并排：沿用现有的 `restorePanelSection()` 回退。
