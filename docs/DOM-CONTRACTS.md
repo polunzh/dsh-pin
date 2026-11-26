@@ -440,7 +440,12 @@ DSH_PIN_TARGET=127.0.0.1:3092 node test/e2e/panel-section.mjs
 ### 14.2 行的样式调整
 
 - 图标列：隐藏标题文字/计数与面板行的 `[class*="panelTitle"]`，行内容居中；面板图钉 `display:none`（与宿主 rail 一致，
-  44px 放不下两枚图标）；行上补 `title` tooltip（`data-dsh-pin-tooltip` 标记，切回时移除）。
+  44px 放不下两枚图标）。
+- 图标列只保留 Logo：外壳 `overflow:hidden`、行 `overflow:hidden`、`span[class*="panelGlyph"]` 钉成 16×16 且 `overflow:hidden`；
+  逐行把图标里「不含 svg 的叶子节点」（插件自绘的角标/未读计数）打上 `data-dsh-pin-glyph-hidden` 并 `display:none`，切走布局或卸载时复原。
+  没有 svg 的纯文字 Logo 不处理。
+- 图标列的悬浮名称：自绘 `.dsh-pin-tip`（`data-dsh-pin-tip`），定位在插件列右缘 +8px，`role=tooltip`、`pointer-events:none`；
+  pointerover/pointerout、滚动、resize、切换布局、卸载时同步显示/移除。`并排 · 文字` 不显示 tooltip，改回原生 `title`（`data-dsh-pin-tooltip` 标记）。
 - 两种并排都把面板行的 `padding-right` 从宿主的 38px 收到 26px：原生 `panelUnpin` 本来就被隐藏，26px 刚好留给注入的图钉。
 - 并排时不写 `nav.style.maxHeight`，高度拖拽条 `hidden`；列表按内容排，页面仍由 `scrollArea` 滚动。
 - 并排时 `header.hidden = true` 且 `nav.hidden = false`：折叠状态只在上下堆叠生效，否则收起后只剩一条空列加一个箭头。

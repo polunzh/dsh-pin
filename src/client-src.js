@@ -62,6 +62,7 @@ const ATTR = {
   panelSectionRail: "data-dsh-pin-panel-section-rail",
   panelSectionResizer: "data-dsh-pin-panel-section-resizer",
   layout: "data-dsh-pin-panel-layout",
+  tip: "data-dsh-pin-tip",
   pluginCol: "--dsh-pin-plugin-col",
 };
 
@@ -496,6 +497,46 @@ ${SELECTOR.rowActions ? "" : ""}
 [data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] span[class*="panelTitle"] {
   display: none;
 }
+/*
+ * 图标列只保留插件自己的 Logo：第三方插件会在行里画角标、计数、自定义徽标
+ * （例如铃铛上的未读数、打印机上的 99+），这些内容比 16px 的图标宽，会顶出
+ * 44px 的列、压到工作区上。这里把外壳、行和图标盒都裁死，只留图标本身。
+ */
+[data-dsh-pin-panel-layout="columns-icons"] [data-dsh-pin-panel-section] {
+  overflow: hidden;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] {
+  overflow-x: hidden;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] [class*="panelEntry"] {
+  overflow: hidden;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] span[class*="panelGlyph"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  overflow: hidden;
+}
+/* 图标列的悬浮名称：原生 title 太慢，插件自绘的角标又把行撑坏了，这里统一接管。 */
+.dsh-pin-tip {
+  position: fixed;
+  z-index: 2147483000;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-inverse, #22262b);
+  color: var(--dsw-alias-label-inverse, #ffffff);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(16, 24, 40, 0.18);
+}
 /* 图标列里放不下第二枚图钉（宿主 rail 也是同样处理）。 */
 [data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-button[data-dsh-pin="panel"] {
   display: none !important;
@@ -756,6 +797,7 @@ function install(ctx) {
     if (resolved === sidebarLayout) return;
     sidebarLayout = resolved;
     writeStorage(STORAGE_LAYOUT, resolved);
+    hidePanelTip();
     syncPanelSection();
   }
 
@@ -1543,9 +1585,9 @@ function install(ctx) {
 
   /** 图标列里没有文字，用原生 tooltip 补上名字；切回其它布局时清掉。 */
   function syncPanelTooltips(list) {
-    const iconMode = sidebarLayout !== "stacked" && list.closest(`[${ATTR.layout}]`) !== null;
+    const labelMode = sidebarLayout === "columns-labels" && list.closest(`[${ATTR.layout}]`) !== null;
     for (const row of list.querySelectorAll(SELECTOR.panelRow)) {
-      if (iconMode) {
+      if (labelMode) {
         const label = row.getAttribute("aria-label");
         if (label && row.getAttribute("title") !== label) row.setAttribute("title", label);
         if (label) row.setAttribute("data-dsh-pin-tooltip", "");
@@ -1554,6 +1596,84 @@ function install(ctx) {
         row.removeAttribute("data-dsh-pin-tooltip");
       }
     }
+  }
+
+  // ── 图标列只保留 Logo ─────────────────────────────────────────────
+
+  /**
+   * 第三方插件的面板图标组件常常在 svg 旁边再画角标/计数（未读数、99+）。
+   * 图标列只有 44px，这些内容会把行撑破、压到工作区上。这里在图标列里
+   * 把「不含 svg 的叶子节点」隐藏掉，只留下 Logo；切回其它布局时按标记复原。
+   * 纯文字当 Logo 的插件（没有 svg）不动。
+   */
+  function simplifyPanelGlyphs(list) {
+    const iconMode = sidebarLayout === "columns-icons" && list.closest(`[${ATTR.layout}]`) !== null;
+    for (const row of list.querySelectorAll(SELECTOR.panelRow)) {
+      const glyph = row.querySelector('span[class*="panelGlyph"]');
+      if (!glyph) continue;
+      if (!iconMode) {
+        for (const node of glyph.querySelectorAll("[data-dsh-pin-glyph-hidden]")) {
+          node.style.removeProperty("display");
+          node.removeAttribute("data-dsh-pin-glyph-hidden");
+        }
+        continue;
+      }
+      if (!glyph.querySelector("svg")) continue;
+      const walk = (parent) => {
+        for (const child of [...parent.children]) {
+          if (child.tagName.toLowerCase() === "svg") continue;
+          if (child.querySelector("svg")) {
+            walk(child);
+            continue;
+          }
+          if (child.hasAttribute("data-dsh-pin-glyph-hidden")) continue;
+          child.setAttribute("data-dsh-pin-glyph-hidden", "");
+          child.style.setProperty("display", "none", "important");
+        }
+      };
+      walk(glyph);
+    }
+  }
+
+  // ── 图标列的悬浮名称 ───────────────────────────────────────────────
+
+  /** 图标列里只显示 Logo，插件名靠这个 tooltip 补上。 */
+  function showPanelTip(row) {
+    const list = panelListElement();
+    if (!list || sidebarLayout !== "columns-icons" || !list.closest(`[${ATTR.layout}]`)) {
+      hidePanelTip();
+      return;
+    }
+    const label = (row.getAttribute("aria-label") || "").trim();
+    if (label === "") {
+      hidePanelTip();
+      return;
+    }
+    let tip = document.querySelector(`[${ATTR.tip}]`);
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "dsh-pin-tip";
+      tip.setAttribute(ATTR.tip, "");
+      tip.setAttribute("role", "tooltip");
+      document.body.appendChild(tip);
+    }
+    tip.textContent = label;
+    const rowRect = row.getBoundingClientRect();
+    const section = row.closest(`[${ATTR.panelSection}]`);
+    const anchorRight = section ? section.getBoundingClientRect().right : rowRect.right;
+    const height = tip.offsetHeight;
+    const width = tip.offsetWidth;
+    const left = Math.min(window.innerWidth - width - 8, anchorRight + 8);
+    const top = Math.min(
+      window.innerHeight - height - 8,
+      Math.max(8, rowRect.top + rowRect.height / 2 - height / 2),
+    );
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hidePanelTip() {
+    document.querySelector(`[${ATTR.tip}]`)?.remove();
   }
 
   function syncPanels() {
@@ -1593,6 +1713,7 @@ function install(ctx) {
       placePanelButton(list, row, button);
     }
     syncPanelTooltips(list);
+    simplifyPanelGlyphs(list);
   }
 
   function togglePanel(panelId) {
@@ -1670,15 +1791,24 @@ function install(ctx) {
 
   function onPointerOver(event) {
     const list = panelListElement();
-    if (!list || !(event.target instanceof Element)) return;
+    if (!list || !(event.target instanceof Element)) {
+      hidePanelTip();
+      return;
+    }
     const button = event.target.closest(`[${ATTR.pin}="panel"]`);
     if (button) {
       clearHideTimer();
       button.setAttribute(ATTR.panelButtonVisible, "true");
+      hidePanelTip();
       return;
     }
     const row = event.target.closest(SELECTOR.panelRow);
-    if (!row || row.hasAttribute("aria-haspopup")) return;
+    if (!row) {
+      hidePanelTip();
+      return;
+    }
+    showPanelTip(row);
+    if (row.hasAttribute("aria-haspopup")) return;
     const id = readPanelId(row);
     if (id !== null) showPanelButton(list, id);
   }
@@ -1700,13 +1830,17 @@ function install(ctx) {
       hidePanelTimer = null;
       hidePanelButtons(list, null);
     }, 120);
+    const nextRow = related instanceof Element ? related.closest(SELECTOR.panelRow) : null;
+    if (!nextRow) hidePanelTip();
   }
 
   function onFocusIn(event) {
     const list = panelListElement();
     if (!list || !(event.target instanceof Element)) return;
     const row = event.target.closest(SELECTOR.panelRow);
-    if (!row || row.hasAttribute("aria-haspopup")) return;
+    if (!row) return;
+    showPanelTip(row);
+    if (row.hasAttribute("aria-haspopup")) return;
     const id = readPanelId(row);
     if (id !== null) showPanelButton(list, id);
   }
@@ -1756,8 +1890,12 @@ function install(ctx) {
       /* 没有订阅能力也不影响按钮刷新 */
     }
 
-    const onResize = () => schedule();
+    const onResize = () => {
+      hidePanelTip();
+      schedule();
+    };
     window.addEventListener("resize", onResize);
+    document.addEventListener("scroll", hidePanelTip, true);
 
     return () => {
       observer.disconnect();
@@ -1773,6 +1911,8 @@ function install(ctx) {
       document.removeEventListener("pointerout", onPointerOut);
       document.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("scroll", hidePanelTip, true);
+      hidePanelTip();
       if (typeof unsubscribe === "function") {
         try {
           unsubscribe();
@@ -1789,6 +1929,10 @@ function install(ctx) {
       for (const row of document.querySelectorAll("[data-dsh-pin-tooltip]")) {
         row.removeAttribute("title");
         row.removeAttribute("data-dsh-pin-tooltip");
+      }
+      for (const node of document.querySelectorAll("[data-dsh-pin-glyph-hidden]")) {
+        node.style.removeProperty("display");
+        node.removeAttribute("data-dsh-pin-glyph-hidden");
       }
       for (const list of document.querySelectorAll(`[${ATTR.panelList}]`)) {
         list.removeAttribute(ATTR.panelList);

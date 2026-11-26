@@ -195,8 +195,35 @@ if (section) {
   check('切到并排·图标：写入属性与 44px 变量', icons.attr === 'columns-icons' && icons.colVar === '44px', `attr=${icons.attr} col=${icons.colVar}`);
   check('并排·图标：插件列 44px、工作区在右且变窄', icons.section?.w === 44 && icons.region.x > icons.section.x && icons.region.w < icons.nav.w + icons.region.w, JSON.stringify({ section: icons.section, region: icons.region }));
   check('并排·图标：插件列表只有一份、标签隐藏', icons.panelListCount === 1 && icons.titleDisplay === 'none', `title=${icons.titleDisplay}`);
-  check('并排·图标：面板图钉隐藏、行上补了 tooltip', icons.pinDisplay === 'none' && icons.rowTooltipAttr === true, `pin=${icons.pinDisplay} title=${icons.rowTitle}`);
+  check('并排·图标：面板图钉隐藏、不再挂原生 title', icons.pinDisplay === 'none' && icons.rowTooltipAttr === false && icons.rowTitle === null, `pin=${icons.pinDisplay} title=${icons.rowTitle}`);
   check('并排·图标：折叠箭头隐藏、面板列表常驻', icons.headerHidden === true && icons.navHidden === false, `header=${icons.headerHidden} nav=${icons.navHidden}`);
+
+  // 悬浮名称：图标列只有 Logo，名字由自绘 tooltip 补
+  const tip = await cdp.evaluate(`(async () => {
+    const row = document.querySelectorAll('nav[class*="panelList"] button[class*="panelRow"]')[1];
+    const label = row.getAttribute('aria-label');
+    row.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 120));
+    const tip = document.querySelector('[data-dsh-pin-tip]');
+    const shown = tip ? { text: tip.textContent, x: Math.round(tip.getBoundingClientRect().x) } : null;
+    document.body.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 60));
+    return { label, shown, gone: !document.querySelector('[data-dsh-pin-tip]') };
+  })()`);
+  check('并排·图标：悬停显示插件名称 tooltip，离开即消失', tip.shown?.text === tip.label && tip.gone === true && tip.shown.x > 0, JSON.stringify(tip));
+
+  // 第三方角标：图标列里只留 Logo（无 svg 的角标节点被隐藏），切走恢复
+  const glyph = await cdp.evaluate(`(async () => {
+    const glyph = document.querySelector('nav[class*="panelList"] span[class*="panelGlyph"]');
+    const badge = document.createElement('span');
+    badge.id = 'dsh-pin-probe-badge';
+    badge.textContent = '99+';
+    glyph.appendChild(badge);
+    await new Promise((r) => setTimeout(r, 400));
+    const hidden = getComputedStyle(badge).display === 'none';
+    return { hidden };
+  })()`);
+  check('并排·图标：插件角标/计数被隐藏，只保留 Logo', glyph.hidden === true, JSON.stringify(glyph));
   check('并排·图标：偏好写入 localStorage', icons.localStorageValue === 'columns-icons', String(icons.localStorageValue));
 
   /* ---------- 3. 并排 · 文字 ---------- */
@@ -206,6 +233,9 @@ if (section) {
   check('切到并排·文字：属性与 160px 变量', labels.attr === 'columns-labels' && labels.colVar === '160px', `attr=${labels.attr} col=${labels.colVar}`);
   check('并排·文字：插件列 160px、工作区在其右侧', labels.section?.w === 160 && labels.region.x === labels.section.x + labels.section.w + 9, JSON.stringify({ section: labels.section, region: labels.region }));
   check('并排·文字：插件名可见、图钉恢复', labels.titleDisplay === 'block' && labels.pinDisplay !== 'none', `title=${labels.titleDisplay} pin=${labels.pinDisplay}`);
+  check('并排·文字：角标恢复、行上有原生 title', labels.rowTooltipAttr === true && labels.rowTitle !== null, `title=${labels.rowTitle}`);
+  const badgeBack = await cdp.evaluate(`(() => { const b = document.getElementById('dsh-pin-probe-badge'); const shown = b ? getComputedStyle(b).display !== 'none' : true; b?.remove(); return shown; })()`);
+  check('并排·文字：角标节点恢复显示', badgeBack === true);
 
   /* ---------- 4. 回到堆叠 ---------- */
   await cdp.evaluate(`document.querySelectorAll('.dsh-pin-settings-choice')[0]?.click()`);

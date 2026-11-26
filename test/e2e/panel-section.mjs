@@ -92,7 +92,9 @@ try {
   await cdp.navigate(undefined, { settleMs: 4500 });
   await cdp.setViewport(1440, 960);
   await cdp.waitFor(READY, { timeoutMs: 30000 });
-  await cdp.wait(900);
+  // 上一轮用例可能把布局留在并排档：顶部插件区的断言只在上下堆叠下成立。
+  await cdp.evaluate(`(window.__dshPin && typeof window.__dshPin.setSidebarLayout === 'function') ? window.__dshPin.setSidebarLayout('stacked') : null`).catch(() => {});
+  await cdp.wait(700);
 
   /* 1. 位置：header → nav → 工作区分支，且 nav 只有一份 */
   const s = await cdp.evaluate(pageExpr(inspectSection));

@@ -55,7 +55,7 @@ Side by side with icons at the default 280px sidebar — the plugin column takes
 
 ![Side by side icon column](assets/07-columns-en.png)
 
-- **Side by side · icons** — 44px column; panel names show on hover. Panel pins are hidden here (no room for a second icon next to a 16px glyph), so pin panels in the labelled mode or the stacked layout. There is no collapse chevron in either column mode: the column stays, and the collapse state applies again in the stacked layout.
+- **Side by side · icons** — 44px column that keeps only the plugin's own logo: badges and unread counters some plugins draw next to it (99+, a bell count) are hidden so they cannot spill over the workspaces; text-only logos stay. Hovering shows the plugin name in a custom tooltip. Panel pins are hidden here (no room for a second icon next to a 16px glyph), so pin panels in the labelled mode or the stacked layout. There is no collapse chevron in either column mode: the column stays, and the collapse state applies again in the stacked layout.
 - **Side by side · labels** — 160px column. It needs the width: drag the sidebar to about 400px or wider, otherwise workspaces keep only 95px and titles get squeezed.
 - Switching back to stacked drops the attribute and the grid override, and the sidebar returns to its original layout.
 
