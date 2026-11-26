@@ -397,3 +397,74 @@ DSH_PIN_TARGET=127.0.0.1:3092 node test/e2e/panel-section.mjs
 正确；标题宽度等于列表宽度、与第一行重叠为 0。实测 rc.5：`header 264×30 @ y=116`、
 `nav 264×100 @ y=146`、重叠 0；rc.1（flex 侧栏）同一组坐标为 `114 / 144 / 265 / 275`，
 与改造前一致。
+
+## 14. 并排布局：插件列 + 工作区列（2026-11-26，DSH 0.2.2-rc.5 实测）
+
+> 设置里的「侧栏布局」切换三种摆法：`stacked`（默认，§13 的上下堆叠）、`columns-icons`（插件列 44px 只显示图标）、
+> `columns-labels`（插件列 160px 带名称）。偏好存 `dsh-pin.sidebar-layout.v1`，只写本机浏览器。
+
+### 14.1 只改宿主的网格轨道与两个格子
+
+并排时在 `scrollArea`（`[data-sidebar-scrollport]`）上写两个东西，别的一概不动：
+
+```html
+<div data-sidebar-scrollport data-dsh-pin-panel-layout="columns-icons"
+     style="--dsh-pin-plugin-col: 44px">
+```
+
+对应的 CSS（属性选择器，哈希无关）：
+
+```css
+[data-dsh-pin-panel-layout] {
+  grid-template-columns: 4px var(--dsh-pin-plugin-col) 9px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding) - 2px);
+}
+[data-dsh-pin-panel-layout] > [data-dsh-pin-panel-section] { grid-column: 2; grid-row: 2; border-right: 1px solid …; }
+[data-dsh-pin-panel-layout] > [class*="regionArea"] { grid-column: 4; grid-row: 2 / span 3; }
+```
+
+- 第 1 列 4px 仍是滚动条槽，第 3 列 9px 是分隔留白，第 5 列沿用宿主的 6px 内缩；`scrollArea` 仍是滚动容器，
+  宿主的工作区滚动与滚轮接力（`scroll-handoff`）不换容器。
+- 切回 `stacked` = 删掉属性与 `--dsh-pin-plugin-col`，宿主网格按自己的 CSS 复原。
+- 宿主进入 rail（`scrollArea` 宽度 ≤ 80）时也删掉这两个东西，并排不叠加。
+
+实测（280px 侧栏，`scrollArea` 274px）：
+
+| 布局 | 网格 | 插件区 | 工作区 |
+|---|---|---|---|
+| stacked | `4px 264px 6px` | x=8 w=264 | x=8 w=264 |
+| columns-icons | `4px 44px 9px 211px 6px` | x=8 w=44 | x=61 w=211 |
+| columns-labels | `4px 160px 9px 95px 6px` | x=8 w=160 | x=177 w=95 |
+
+420px 侧栏下 `columns-labels` 为 `4px 160px 9px 235px 6px`。
+
+### 14.2 行的样式调整
+
+- 图标列：隐藏标题文字/计数与面板行的 `[class*="panelTitle"]`，行内容居中；面板图钉 `display:none`（与宿主 rail 一致，
+  44px 放不下两枚图标）；行上补 `title` tooltip（`data-dsh-pin-tooltip` 标记，切回时移除）。
+- 两种并排都把面板行的 `padding-right` 从宿主的 38px 收到 26px：原生 `panelUnpin` 本来就被隐藏，26px 刚好留给注入的图钉。
+- 并排时不写 `nav.style.maxHeight`，高度拖拽条 `hidden`；列表按内容排，页面仍由 `scrollArea` 滚动。
+- 并排时 `header.hidden = true` 且 `nav.hidden = false`：折叠状态只在上下堆叠生效，否则收起后只剩一条空列加一个箭头。
+
+### 14.3 rail 判定
+
+`updatePanelSectionState()` 早先用 `nav.parentElement` 的宽度判断 rail；并排后 nav 的父节点是 44/160px 的外壳，
+会被误判成 56px 图标条（表现为标题被隐藏、拖拽条消失）。现在改成用 `nav.closest("[data-sidebar-scrollport]")`
+的宽度判断，阈值仍是 ≤ 80px。
+
+### 14.4 设置分区
+
+- 注册 `settings.section` + `settings.section.icon`（id `sidebar-layout`，order 110），导航里与「侧边卡片」同级。
+- 组件用 `require("react")`（宿主模块表提供），纯客户端：读/写 localStorage，然后调 `syncPanelSection()` 即时重排；
+  不新增宿主 RPC，`lib/index.js` 不变。
+- 分区 DOM：`.dsh-pin-settings*` 一组类名；三个 `button[role="radio"][data-selected]`，点选中项立即生效。
+- 文案进 `DICTIONARIES`（zh/en）：`settings.*`。
+
+### 14.5 复跑
+
+```bash
+DSH_PIN_CDP=http://127.0.0.1:9222 \
+DSH_PIN_TARGET=127.0.0.1:3092 \
+node test/e2e/sidebar-layout.mjs
+```
+
+21 项断言：设置分区三项与选中态、两种并排的列宽与行样式、切回堆叠复原、刷新保持、rail 不叠加并排、收尾恢复默认。

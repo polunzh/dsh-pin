@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>dsh-pin — 工作区放在插件右边</title>
+<style>
+  :root{
+    --bg:#f9fafb; --card:#fff; --ink:#0f1115; --muted:#838587;
+    --hover:#eceef1; --line:#e8e9eb; --line-strong:#dadbdc; --blue:#4a7de8;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 36px 48px;background:#f1f2f4;color:#1b1d20;font-family:var(--font);
+       -webkit-font-smoothing:antialiased}
+  h1{font-size:19px;font-weight:600;margin:0 0 6px;letter-spacing:-.2px}
+  .lede{font-size:13px;line-height:1.7;color:#5b6066;margin:0 0 26px;max-width:1080px}
+  .lede b{color:#1b1d20;font-weight:600}
+  .row{display:flex;gap:30px;align-items:flex-start;flex-wrap:nowrap}
+  .case{display:flex;flex-direction:column;gap:10px;align-items:flex-start;flex:none}
+  .cap{font-size:12.5px;line-height:1.65;color:#4a4f55;width:300px;min-height:86px}
+  .cap strong{font-size:13px;color:#111;display:block;margin:2px 0 4px}
+  .cap .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;
+            background:#e4e7ea;color:#444a51;font-weight:600}
+  .cap .tag.ok{background:#e2f1e6;color:#24663a}
+  .cap .tag.warn{background:#fbe6e4;color:#8c3527}
+  .num{font-variant-numeric:tabular-nums}
+  .frame{border-radius:12px;background:#e2e4e6;padding:1px;
+         box-shadow:0 1px 2px rgba(16,24,40,.06),0 10px 28px -14px rgba(16,24,40,.22)}
+  .side{display:flex;flex-direction:column;height:660px;background:var(--bg);border-radius:11px;
+        overflow:hidden;font-size:14px;color:var(--ink);position:relative}
+  .brand{display:flex;align-items:center;gap:6px;height:46px;padding:0 9px;flex:none}
+  .brand .word{font-size:15.5px;font-weight:600;letter-spacing:-.2px}
+  .brand .bmark{font-size:9px;font-weight:700;letter-spacing:.3px;border:1.2px solid #1b1d20;
+                border-radius:3px;padding:1px 3px;line-height:1.1;transform:translateY(-1px)}
+  .brand .grow{flex:1}
+  .iconbtn{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
+           border-radius:6px;color:#6b7075;flex:none}
+  .newbtn{margin:2px 9px 8px;height:32px;border:1px solid var(--line-strong);background:var(--card);
+          border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;
+          font-size:13.5px;color:#1b1d20;flex:none}
+  .body{flex:1;min-height:0;display:grid;align-content:start;position:relative}
+  .body.stacked{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
+  .sec-head{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;color:#5d6268;
+            font-size:12px;flex:none}
+  .sec-head .count{color:#9aa0a6}
+  .sec-head .grow{flex:1}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .resizer{height:10px;margin:2px 9px 4px;display:flex;align-items:center;justify-content:center}
+  .resizer i{display:block;width:26px;height:1px;background:#d6d8da;border-radius:1px}
+  .ws-head{display:flex;align-items:center;gap:6px;height:32px;padding:0 9px;color:#8b9096;
+           font-size:12px;white-space:nowrap;overflow:hidden;flex:none}
+  .ws-head .tools{display:flex;gap:9px;margin-left:auto;color:#8b9096;flex:none}
+  .ws-list{display:flex;flex-direction:column;gap:2px}
+
+  .prow,.wrow{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;
+              border-radius:8px;color:var(--ink);background:transparent}
+  .prow .lab,.wrow .lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+  .prow.hov,.wrow.hov{background:var(--hover)}
+  .prow .pin,.wrow .pin{position:absolute;right:2px;top:4px;width:24px;height:24px;display:flex;
+        align-items:center;justify-content:center;color:#8b9096;border-radius:6px}
+  .wrow .lab{flex:1}
+  .wrow .pin.on{color:var(--blue)}
+  .wrow .acts{display:flex;gap:13px;flex:none;padding-left:6px;color:#8b9096}
+  .divider-line{margin:6px auto;height:1px;width:24px;background:#d9dbdd}
+
+  .body.split{grid-template-columns:var(--pcol) 9px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+              padding:8px 0 0;min-height:0;align-content:stretch;overflow:hidden}
+  .col-plugin{display:flex;flex-direction:column;min-height:0;min-width:0;padding-left:9px}
+  .col-ws{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .split .nav{overflow-y:auto;scrollbar-width:none}
+  .split .nav::-webkit-scrollbar{display:none}
+  .divider-v{display:flex;justify-content:center;position:relative}
+  .divider-v i{width:1px;height:100%;background:var(--line)}
+  .strip{display:flex;flex-direction:column;align-items:center;gap:12px;padding:2px 0;position:relative}
+  .strip .iconbtn{width:36px;height:36px;border-radius:8px;position:relative}
+  .strip .iconbtn.sel{background:var(--hover);color:var(--ink)}
+  .badge{position:absolute;top:1px;right:0;min-width:13px;height:13px;border-radius:7px;background:#e1e4e8;
+         color:#5b6066;font-size:9px;line-height:13px;text-align:center;padding:0 3px;font-weight:600}
+  .tip{position:absolute;left:44px;top:48px;background:#22262b;color:#fff;font-size:11.5px;line-height:1.4;
+       padding:3px 7px;border-radius:5px;white-space:nowrap;box-shadow:0 4px 12px rgba(16,24,40,.18);z-index:3}
+  .tip::before{content:"";position:absolute;left:-3px;top:7px;width:6px;height:6px;background:#22262b;
+               transform:rotate(45deg)}
+
+  .note{margin-top:28px;max-width:1240px;font-size:12.5px;line-height:1.8;color:#565b61;
+        background:#fff;border:1px solid #e5e7e9;border-radius:10px;padding:14px 16px}
+  .note b{color:#1b1d20}
+  .note ul{margin:6px 0 0;padding-left:18px}
+  .note li{margin:2px 0}
+  .legend{display:flex;gap:22px;margin:0 0 22px;font-size:12px;color:#5b6066;flex-wrap:wrap}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .swatch{width:10px;height:10px;border-radius:3px;background:#dfe3e8}
+</style>
+</head>
+<body>
+<h1>工作区放到插件右边：按侧栏宽度自适应的一栏</h1>
+<p class="lede">侧栏内容宽 = 侧栏宽 − 16px。DSH 侧栏可拖拽区间 <b>264–420px</b>（默认 280px）。
+下图 1:1 真实尺寸，文案与行内控件取自当前 DSH 0.2.2-rc.5 侧栏。同一套「插件栏 + 分栏线 + 工作区栏」，
+插件栏窄时只剩图标：<b>两种形态是同一条拖拽线</b>，不需要第二套开关。</p>
+
+<div class="row" id="cases"></div>
+
+<div class="note">
+  <b>为什么不做「文字双栏 @280」</b>
+  <ul>
+    <li>工作区行固定吃掉 40px（左右内边距 18 + 图标 16 + 图标文字间距 6），悬停时右侧动作区再吃 78px。</li>
+    <li>280px 里硬分 104/152：标题净宽 112px，悬停时只剩 34px —— 置顶和归档直接盖住名字。所以插件栏 ≤72px 时只留图标。</li>
+    <li>侧栏拖到 360px 以上，同一根分栏线拖到 96–160px，文字标签自然出现；宽到 420 时工作区净宽 279px，比今天的 280 侧栏还宽。</li>
+  </ul>
+</div>
+
+<script>
+const ICON = {
+  whale: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 14c1.6 0 2.4-1.2 3.6-1.2 1.4 0 1.7 2.3 3.4 2.3 1.6 0 2.3-1.7 3.9-1.7 1.5 0 2 2.2 3.6 2.2 1.3 0 2.1-1 3.5-1" stroke="#1b1d20" stroke-width="1.6" stroke-linecap="round"/><circle cx="7.3" cy="7.6" r=".95" fill="#1b1d20"/></svg>',
+  collapse: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.4" y="3" width="11.2" height="10" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M6.3 3v10" stroke="currentColor" stroke-width="1.3"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 5.4v5.2M5.4 8h5.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  chevron: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plugin: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2.2l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11l-3.5 1.9.8-3.9L2.4 6.3l3.9-.5L8 2.2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9V8l2.2 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  grid: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.6" y="2.6" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="9.2" y="2.6" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="2.6" y="9.2" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="9.2" y="9.2" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/></svg>',
+  folder: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.3 5.2c0-.8.6-1.4 1.4-1.4h2.2l1.2 1.4h4.2c.8 0 1.4.6 1.4 1.4v3.9c0 .8-.6 1.4-1.4 1.4H3.7c-.8 0-1.4-.6-1.4-1.4V5.2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4l2.6 2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  sliders: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.6 5.2h10.8M2.6 10.8h10.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="6.2" cy="5.2" r="1.6" fill="#f9fafb" stroke="currentColor" stroke-width="1.3"/><circle cx="10" cy="10.8" r="1.6" fill="#f9fafb" stroke="currentColor" stroke-width="1.3"/></svg>',
+  newdir: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.4 5.4c0-.7.6-1.3 1.3-1.3h2l1.1 1.3h3.9c.7 0 1.3.6 1.3 1.3v3.7c0 .7-.6 1.3-1.3 1.3H3.7c-.7 0-1.3-.6-1.3-1.3V5.4z" stroke="currentColor" stroke-width="1.2"/><path d="M8 6.6v3.2M6.4 8.2h3.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  pin: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M9.8 1.9l4.3 4.3-1.6.7-1.1 2.6-2 2-3.1-3.1 2-2 2.6-1.1.7-1.6-.9-.9zM6.1 9.9L2.4 13.6" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  pinFill: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M9.9 1.6l4.5 4.5-1.5.6-1.2 2.8-2.1 2.1-1.5-1.5-3 3a1 1 0 01-1.4-1.4l3-3-1.5-1.5 2.1-2.1 2.8-1.2.6-1.5z" fill="currentColor"/></svg>',
+  archive: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><rect x="2.6" y="3.2" width="10.8" height="2.6" rx=".8" stroke="currentColor" stroke-width="1.2"/><path d="M3.5 5.8v5.4c0 .6.5 1.1 1.1 1.1h6.8c.6 0 1.1-.5 1.1-1.1V5.8" stroke="currentColor" stroke-width="1.2"/><path d="M6.5 8.4h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+};
+const PLUGINS = [{label:'插件', icon:'plugin'},{label:'自动化任务', icon:'clock'}];
+const WORKSPACES = ['note','paper','dsh-task-notifier','dsh-mail','Downloads','dsh-doc','dsh-pin','backup','pa'];
+
+const prow = ({label, icon, hov, pinned, title}) => `
+  <div class="prow${hov?' hov':''}" ${title?`title="${title}"`:''}>
+    <span class="ico">${ICON[icon]}</span><span class="lab">${label}</span>
+    ${(pinned||hov)?`<span class="pin" style="color:${pinned?'var(--blue)':'#8b9096'}">${pinned?ICON.pinFill:ICON.pin}</span>`:''}
+  </div>`;
+
+const wrow = ({label, hov, pinned, acts}) => `
+  <div class="wrow${hov?' hov':''}">
+    <span class="ico">${ICON.folder}</span><span class="lab">${label}</span>
+    ${acts?`<span class="acts"><span class="iconbtn">${ICON.pin}</span><span class="iconbtn">${ICON.archive}</span></span>`
+           : pinned?`<span class="pin on">${ICON.pinFill}</span>`:''}
+  </div>`;
+
+const wsHead = () => `<div class="ws-head"><span>工作区</span><span class="tools">${ICON.search}${ICON.sliders}${ICON.newdir}</span></div>`;
+
+const sidebar = ({width, body}) => `
+  <div class="frame"><div class="side" style="width:${width}px">
+    <div class="brand">${ICON.whale}<span class="word">deepseek</span><span class="bmark">HARNESS</span>
+      <span class="grow"></span><span class="iconbtn">${ICON.collapse}</span></div>
+    <div class="newbtn">${ICON.plus}<span>新会话</span></div>
+    ${body}
+  </div></div>`;
+
+const stackedBody = () => `
+  <div class="body stacked">
+    <div class="sec-head"><span>插件</span><span class="count">2</span><span class="grow"></span>${ICON.chevron}</div>
+    <div class="nav">
+      ${prow({label:'插件', icon:'plugin'})}
+      ${prow({label:'自动化任务', icon:'clock', hov:true})}
+      <div class="divider-line"></div>
+      ${prow({label:'更多', icon:'grid'})}
+    </div>
+    <div class="resizer"><i></i></div>
+    ${wsHead()}
+    <div class="ws-list">
+      ${WORKSPACES.slice(0,7).map((w,i)=>wrow({label:w, hov:i===2, acts:i===2, pinned:i===0})).join('')}
+    </div>
+  </div>`;
+
+const splitBody = ({pcol, hover, icons, tip}) => `
+  <div class="body split" style="--pcol:${pcol}px">
+    <div class="col-plugin">
+      ${icons ? `<div class="strip">
+          <span class="iconbtn sel">${ICON.plugin}<span class="badge">2</span></span>
+          <span class="iconbtn">${ICON.clock}</span>
+          <span class="iconbtn">${ICON.grid}</span>
+        </div>`
+      : `<div class="sec-head"><span>插件</span><span class="count">2</span><span class="grow"></span>${ICON.chevron}</div>
+         <div class="nav">
+           ${prow({label:'插件', icon:'plugin'})}
+           ${prow({label:'自动化任务', icon:'clock'})}
+           <div class="divider-line"></div>
+           ${prow({label:'更多', icon:'grid'})}
+         </div>`}
+    </div>
+    <div class="divider-v"><i></i></div>
+    <div class="col-ws">
+      ${wsHead()}
+      <div class="ws-list">
+        ${WORKSPACES.slice(0,7).map((w,i)=>wrow({label:w, hov:hover&&i===2, acts:hover&&i===2, pinned:i===0})).join('')}
+      </div>
+    </div>
+  </div>`;
+
+const CASES = [
+  { tag:'今天', cls:'', head:'插件在上、工作区在下',
+    desc:'280px 纵向堆叠。插件区吃掉约 170px 高，13 个工作区要滚动才看得全。',
+    width:280, body: stackedBody() },
+  { tag:'并排 · 窄侧栏', cls:'ok', head:'图标插件栏 @280',
+    desc:'插件栏 44px 只剩图标（悬停出名字），工作区 211px。默认宽度就能用，标题几乎不缩水。',
+    width:280, body: splitBody({pcol:44, icons:true}) },
+  { tag:'并排 · 侧栏拖宽', cls:'ok', head:'文字插件栏 @360',
+    desc:'插件栏 120px，文字标签完整；工作区 215px。分栏线可继续拖，插件栏 44–160px 之间都成立。',
+    width:360, body: splitBody({pcol:120}) },
+  { tag:'并排 · 最宽', cls:'ok', head:'文字插件栏 @420',
+    desc:'插件栏 120px，工作区 275px —— 比今天 280px 侧栏里的 264px 内容宽还宽 11px。',
+    width:420, body: splitBody({pcol:120, hover:true}) },
+];
+
+document.getElementById('cases').innerHTML = CASES.map(c => `
+  <div class="case" style="width:${Math.max(300,c.width+2)}px">
+    <div class="cap"><span class="tag ${c.cls}">${c.tag}</span><strong>${c.head}</strong>${c.desc}</div>
+    ${sidebar({width:c.width, body:c.body})}
+  </div>`).join('');
+</script>
+</body>
+</html>

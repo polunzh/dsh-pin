@@ -6,7 +6,7 @@
 [![CI](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml/badge.svg)](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Pin workspaces and sidebar plugin panels to the top of the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. It also moves the whole plugin panel list above workspace browsing, under a collapsible "Plugins" header that remembers its state. Hover a row, click 📌; click again and the item returns to its exact former slot. Pins survive reloads and restarts.
+Pin workspaces and sidebar plugin panels to the top of the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. It also moves the whole plugin panel list above workspace browsing, under a collapsible "Plugins" header that remembers its state — or, from Settings → Sidebar layout, beside the workspaces as its own column. Hover a row, click 📌; click again and the item returns to its exact former slot. Pins survive reloads and restarts.
 
 ![Pinned workspaces and panels](assets/03-pinned.png)
 
@@ -45,6 +45,20 @@ The whole plugin list move is the same list the host renders — no copy, no sec
 - Collapsing only hides the list — it never changes or closes the selected panel.
 - When the sidebar collapses to the 56px icon rail, the header hides and the native icon list shows as before.
 
+## Sidebar layout
+
+Settings → Sidebar layout picks how the plugin area sits: stacked on top (default), or side by side as a narrow icon column or a labelled one. The choice applies immediately, stays in this browser (`dsh-pin.sidebar-layout.v1`), and no list is duplicated.
+
+![Settings → Sidebar layout](assets/06-sidebar-layout-en.png)
+
+Side by side with icons at the default 280px sidebar — the plugin column takes 44px, workspaces keep 211px:
+
+![Side by side icon column](assets/07-columns-en.png)
+
+- **Side by side · icons** — 44px column; panel names show on hover. Panel pins are hidden here (no room for a second icon next to a 16px glyph), so pin panels in the labelled mode or the stacked layout. There is no collapse chevron in either column mode: the column stays, and the collapse state applies again in the stacked layout.
+- **Side by side · labels** — 160px column. It needs the width: drag the sidebar to about 400px or wider, otherwise workspaces keep only 95px and titles get squeezed.
+- Switching back to stacked drops the attribute and the grid override, and the sidebar returns to its original layout.
+
 ## What DSH already ships
 
 | | Built in | dsh-pin adds |
@@ -54,6 +68,7 @@ The whole plugin list move is the same list the host renders — no copy, no sec
 | Session pin | `pinnedSessionIds` | left alone |
 | Panel `order` | fixed at registration | pin to top, ordered per browser |
 | Panel pin/unpin | native hover pin (sends the panel to "More") | replaced: native pin hidden, dsh-pin's pin pins to top |
+| Plugin area position | fixed above workspaces | stacked, or a column beside workspaces |
 
 ## How it works
 
@@ -74,7 +89,7 @@ The whole plugin list move is the same list the host renders — no copy, no sec
 - Workspace order is global to the host; panel order is per browser.
 - Dragging a pinned item down snaps it back — unpin first.
 - Depends on internal DOM (`data-row-key`, `panelRow`/`panelEntry`, React fiber), so a major DSH upgrade can disable the buttons until the selectors are updated. The plugin section fails open: with no matching marker it restores the original layout.
-- Debug hook: `window.__dshPin` (`workspaceOrder()`, `panelPins`, `panelSectionCollapsed`, `panelSectionHeight`, `lastError`, `reassertPins()`).
+- Debug hook: `window.__dshPin` (`workspaceOrder()`, `panelPins`, `panelSectionCollapsed`, `panelSectionHeight`, `sidebarLayout`, `setSidebarLayout()`, `lastError`, `reassertPins()`).
 
 ## Development
 
@@ -90,6 +105,7 @@ End-to-end tests need a running DSH web instance and headless Chrome reachable o
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:e2e     # sidebar DOM and injection contracts
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:pin     # pin button clickability and regressions
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:panel   # top plugin section (placement, collapse, persistence, rail)
+DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:layout  # sidebar layout (settings section, both columns, restore, reload, rail)
 ```
 
 API contracts and DOM experiments: [docs/API-NOTES.md](docs/API-NOTES.md), [docs/DOM-CONTRACTS.md](docs/DOM-CONTRACTS.md).

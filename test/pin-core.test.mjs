@@ -11,9 +11,11 @@ import {
   planPinRestore,
   planPinWorkspace,
   planUnpinWorkspace,
+  pluginColumnWidth,
   prunePanelPins,
   removeWorkspaceRecord,
   resolvePanelSectionCollapsed,
+  resolveSidebarLayout,
   serializePanelPins,
   serializeWorkspaceRecords,
   togglePanelPin,
@@ -291,4 +293,20 @@ test("workspaceIdFromRowKey parses only workspace keys", () => {
   assert.equal(workspaceIdFromRowKey("session:abc"), null);
   assert.equal(workspaceIdFromRowKey("workspace:"), null);
   assert.equal(workspaceIdFromRowKey(null), null);
+});
+
+test("resolveSidebarLayout keeps known layouts and falls back to stacked", () => {
+  assert.equal(resolveSidebarLayout("columns-icons"), "columns-icons");
+  assert.equal(resolveSidebarLayout("columns-labels"), "columns-labels");
+  assert.equal(resolveSidebarLayout("stacked"), "stacked");
+  for (const raw of [null, undefined, "", "columns", "COLUMNS", "  columns-icons  ", 42, {}]) {
+    assert.equal(resolveSidebarLayout(raw), "stacked", String(raw));
+  }
+});
+
+test("pluginColumnWidth matches the two columns modes", () => {
+  assert.equal(pluginColumnWidth("columns-icons"), 44);
+  assert.equal(pluginColumnWidth("columns-labels"), 160);
+  assert.equal(pluginColumnWidth("stacked"), 0);
+  assert.equal(pluginColumnWidth(undefined), 0);
 });

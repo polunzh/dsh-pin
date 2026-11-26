@@ -21,6 +21,10 @@ const STORAGE_WORKSPACES = "dsh-pin.workspaces.v1";
 const STORAGE_PANELS = "dsh-pin.panels.v1";
 const STORAGE_PANEL_SECTION = "dsh-pin.panel-section.v1";
 const STORAGE_PANEL_SECTION_HEIGHT = "dsh-pin.panel-section-height.v1";
+const STORAGE_LAYOUT = "dsh-pin.sidebar-layout.v1";
+/** 并排时插件列的固定宽度（像素）；与 pin-core 的 pluginColumnWidth 保持一致。 */
+const PLUGIN_COLUMN_ICONS = 44;
+const PLUGIN_COLUMN_LABELS = 160;
 /** 拖拽出的高度边界（像素）。上限按侧栏可用高度动态收缩。 */
 const PANEL_SECTION_MIN_HEIGHT = 120;
 const PANEL_SECTION_MAX_RATIO = 0.72;
@@ -57,6 +61,8 @@ const ATTR = {
   panelSectionMoved: "data-dsh-pin-panel-section-moved",
   panelSectionRail: "data-dsh-pin-panel-section-rail",
   panelSectionResizer: "data-dsh-pin-panel-section-resizer",
+  layout: "data-dsh-pin-panel-layout",
+  pluginCol: "--dsh-pin-plugin-col",
 };
 
 /*
@@ -91,6 +97,18 @@ const DICTIONARIES = {
     "toast.unpinnedPanel": "已取消置顶「{title}」",
     "toast.failed": "置顶失败：{message}",
     "toast.missing": "找不到要置顶的对象",
+    "settings.nav": "侧栏布局",
+    "settings.title": "侧栏布局",
+    "settings.intro": "插件区在侧栏里的摆法。改完立即生效，只记在这台浏览器。",
+    "settings.groupTitle": "插件区排列",
+    "settings.groupDesc": "插件列表留在工作区上方，或者单独成列、工作区放到它右边。",
+    "settings.optionStacked": "上下堆叠",
+    "settings.optionStackedDesc": "插件在上，工作区在下。",
+    "settings.optionIcons": "并排 · 图标",
+    "settings.optionIconsDesc": "插件收成图标列，悬停出名字。",
+    "settings.optionLabels": "并排 · 文字",
+    "settings.optionLabelsDesc": "插件列带名称，需要把侧栏拖宽。",
+    "settings.hint": "「并排 · 文字」占 160px：侧栏拖到 400px 以上再用，否则工作区标题会被压短。",
   },
   en: {
     "action.pinWorkspace": "Pin workspace",
@@ -108,6 +126,18 @@ const DICTIONARIES = {
     "toast.unpinnedPanel": "Unpinned \u201c{title}\u201d",
     "toast.failed": "Pin failed: {message}",
     "toast.missing": "The pin target is gone",
+    "settings.nav": "Sidebar layout",
+    "settings.title": "Sidebar layout",
+    "settings.intro": "Where the plugin list sits. Changes apply at once and stay in this browser.",
+    "settings.groupTitle": "Plugin list arrangement",
+    "settings.groupDesc": "Keep the plugin list above the workspaces, or give it its own column to their left.",
+    "settings.optionStacked": "Stacked",
+    "settings.optionStackedDesc": "Plugins on top, workspaces below.",
+    "settings.optionIcons": "Side by side · icons",
+    "settings.optionIconsDesc": "A narrow icon column; names on hover.",
+    "settings.optionLabels": "Side by side · labels",
+    "settings.optionLabelsDesc": "An icon column with names; needs a wider sidebar.",
+    "settings.hint": "\u201cSide by side \u00b7 labels\u201d takes 160px: use it once the sidebar is 400px or wider, otherwise the workspace titles get squeezed.",
   },
 };
 
@@ -410,6 +440,165 @@ body.dsh-pin-resizing {
   display: none;
 }
 ${SELECTOR.rowActions ? "" : ""}
+/* ── 并排布局：插件区单独一列，工作区在右 ──────────────────────────
+ * 只改宿主滚动区的网格轨道与两个直接子元素的位置：
+ * 第 1 列 4px 是滚动条槽，第 2 列给插件区，第 3 列 9px 是分隔留白，
+ * 第 4 列工作区，最后一列沿用宿主的 6px 内缩。宿主自己的滚动容器、
+ * 行结构与滚轮接力都不动，切回堆叠时删掉属性和变量即可复原。 */
+[data-dsh-pin-panel-layout="columns-icons"],
+[data-dsh-pin-panel-layout="columns-labels"] {
+  grid-template-columns: 4px var(--dsh-pin-plugin-col, 44px) 9px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding, 8px) - 2px);
+}
+[data-dsh-pin-panel-layout="columns-icons"] > [data-dsh-pin-panel-section],
+[data-dsh-pin-panel-layout="columns-labels"] > [data-dsh-pin-panel-section] {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  border-right: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.16));
+}
+[data-dsh-pin-panel-layout="columns-icons"] > [class*="regionArea"],
+[data-dsh-pin-panel-layout="columns-labels"] > [class*="regionArea"] {
+  grid-column: 4;
+  grid-row: 2 / span 3;
+  min-width: 0;
+}
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-panel-section-resizer,
+[data-dsh-pin-panel-layout="columns-labels"] .dsh-pin-panel-section-resizer {
+  display: none !important;
+}
+/* 并排时纵向空间不再紧张：列表按内容排，不限高也不自己滚。 */
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved],
+[data-dsh-pin-panel-layout="columns-labels"] nav[data-dsh-pin-panel-section-moved] {
+  max-height: none;
+  overflow-y: visible;
+}
+/* 窄图标列：标题只剩折叠箭头，面板行只留图标 */
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-panel-section-header {
+  justify-content: center;
+  padding-inline: 0;
+}
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-panel-section-header .dsh-pin-panel-section-chevron {
+  margin-left: 0;
+}
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-panel-section-title,
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-panel-section-count {
+  display: none;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] button[class*="panelRow"],
+[data-dsh-pin-panel-layout="columns-labels"] nav[data-dsh-pin-panel-section-moved] button[class*="panelRow"] {
+  padding-right: 26px;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] button[class*="panelRow"] {
+  justify-content: center;
+  padding-inline: 0;
+  width: 100%;
+}
+[data-dsh-pin-panel-layout="columns-icons"] nav[data-dsh-pin-panel-section-moved] span[class*="panelTitle"] {
+  display: none;
+}
+/* 图标列里放不下第二枚图钉（宿主 rail 也是同样处理）。 */
+[data-dsh-pin-panel-layout="columns-icons"] .dsh-pin-button[data-dsh-pin="panel"] {
+  display: none !important;
+}
+/* ── 设置分区 ─────────────────────────────────────────────────── */
+.dsh-pin-settings {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dsh-pin-settings-title {
+  margin: 6px 0 2px;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary, #1d1d1f);
+}
+.dsh-pin-settings-intro {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--dsw-alias-label-caption, #8b8f96);
+}
+.dsh-pin-settings-card {
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.2));
+  border-radius: 16px;
+  padding: 16px;
+}
+.dsh-pin-settings-row-title {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary, #1d1d1f);
+}
+.dsh-pin-settings-row-desc {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-caption, #8b8f96);
+}
+.dsh-pin-settings-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.dsh-pin-settings-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.3));
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dsh-pin-settings-choice:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.1));
+}
+.dsh-pin-settings-choice[data-selected="true"] {
+  border-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary, #4d6bfe);
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 6%, transparent);
+}
+.dsh-pin-settings-choice:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #4d6bfe));
+  outline-offset: 1px;
+}
+.dsh-pin-settings-mini {
+  display: block;
+  height: 92px;
+  padding: 6px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(128, 128, 128, 0.22));
+  border-radius: 8px;
+  background: var(--dsw-specific-sidebar-fill, #f4f4f5);
+  color: var(--dsw-alias-label-primary, #1d1d1f);
+}
+.dsh-pin-settings-mini svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dsh-pin-settings-choice-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--dsw-alias-label-primary, #1d1d1f);
+}
+.dsh-pin-settings-choice-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-caption, #8b8f96);
+}
+.dsh-pin-settings-hint {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-caption, #8b8f96);
+}
 .dsh-pin-toast {
   position: fixed;
   left: 50%;
@@ -501,6 +690,8 @@ function install(ctx) {
   /** @type {HTMLElement | null} */
   let panelSectionResizer = null;
   let resizingCleanup = null;
+  /** 侧栏布局：stacked / columns-icons / columns-labels。 */
+  let sidebarLayout = resolveSidebarLayout(readStorage(STORAGE_LAYOUT));
 
   // 置顶顺序自愈的状态：
   // workspaceMoveBusy  用户触发的 pin/unpin 移动执行中，自愈让路，避免重复移动；
@@ -517,6 +708,56 @@ function install(ctx) {
   const savePanelPins = () => {
     writeStorage(STORAGE_PANELS, serializePanelPins(panelPins));
   };
+
+  // ── 侧栏布局 ──────────────────────────────────────────────────────
+
+  function sidebarScrollArea() {
+    return document.querySelector("[data-sidebar-scrollport]");
+  }
+
+  /** 宿主的 rail（56px 图标条）：整棵工作区行会卸载，不叠加并排。 */
+  function sidebarIsRail(container) {
+    const width = container?.getBoundingClientRect().width ?? 0;
+    return width > 0 && width <= 80;
+  }
+
+  /** 并排时插件列的像素宽度（与 core 的 pluginColumnWidth 一致）。 */
+  function pluginColumnFor(layout) {
+    return layout === "columns-labels" ? PLUGIN_COLUMN_LABELS : PLUGIN_COLUMN_ICONS;
+  }
+
+  /**
+   * 把布局写到宿主滚动区。并排 = 一个属性 + 一个自定义属性；堆叠或 rail 时清掉，
+   * 网格立刻回到宿主自己的定义。
+   */
+  function applySidebarLayout(container) {
+    const scrollArea = sidebarScrollArea();
+    if (!scrollArea) return;
+    const columns = sidebarLayout !== "stacked" && !sidebarIsRail(container);
+    if (columns) {
+      scrollArea.setAttribute(ATTR.layout, sidebarLayout);
+      scrollArea.style.setProperty(ATTR.pluginCol, `${pluginColumnFor(sidebarLayout)}px`);
+    } else {
+      scrollArea.removeAttribute(ATTR.layout);
+      scrollArea.style.removeProperty(ATTR.pluginCol);
+    }
+  }
+
+  function clearSidebarLayout() {
+    const scrollArea = sidebarScrollArea();
+    if (!scrollArea) return;
+    scrollArea.removeAttribute(ATTR.layout);
+    scrollArea.style.removeProperty(ATTR.pluginCol);
+  }
+
+  /** 设置分区调用：写偏好并立刻重排侧栏。 */
+  function setSidebarLayout(next) {
+    const resolved = resolveSidebarLayout(next);
+    if (resolved === sidebarLayout) return;
+    sidebarLayout = resolved;
+    writeStorage(STORAGE_LAYOUT, resolved);
+    syncPanelSection();
+  }
 
   let toastTimer = null;
   function toast(message, variant) {
@@ -730,7 +971,10 @@ function install(ctx) {
   }
 
   function updatePanelSectionState(nav, header, resizer) {
-    const parentWidth = nav.parentElement?.getBoundingClientRect().width ?? 0;
+    // rail 判断要用侧栏滚动区的宽度：并排时 nav 的父节点是我们 44/120px 的外壳，
+    // 拿它测会把「并排」误判成宿主的 56px 图标条。
+    const railHost = nav.closest("[data-sidebar-scrollport]") ?? nav.parentElement;
+    const parentWidth = railHost?.getBoundingClientRect().width ?? 0;
     const rail = parentWidth > 0 && parentWidth <= 80;
     const expanded = !panelSectionCollapsed;
     const rows = panelRows(nav);
@@ -738,7 +982,9 @@ function install(ctx) {
     const count = header.querySelector(".dsh-pin-panel-section-count");
     if (title) title.textContent = tr("section.plugins");
     if (count) count.textContent = String(rows.length);
-    header.hidden = rail;
+    // 并排时插件列常驻：折叠箭头只属于上下堆叠（否则收起来只剩一条空列和一个箭头）。
+    const columns = nav.closest(`[${ATTR.layout}]`) !== null;
+    header.hidden = rail || columns;
     header.setAttribute("aria-expanded", String(expanded));
     header.setAttribute(
       "aria-label",
@@ -748,11 +994,13 @@ function install(ctx) {
       "title",
       tr(expanded ? "section.collapsePlugins" : "section.expandPlugins"),
     );
-    nav.hidden = panelSectionCollapsed && !rail;
+    nav.hidden = panelSectionCollapsed && !rail && !columns;
     nav.toggleAttribute(ATTR.panelSectionRail, rail);
-    applyPanelSectionHeight(nav);
+    // 并排时纵向空间不紧张：列表按内容排，高度拖拽条不出现。
+    if (columns) nav.style.maxHeight = "";
+    else applyPanelSectionHeight(nav);
     if (resizer) {
-      resizer.hidden = rail || panelSectionCollapsed;
+      resizer.hidden = rail || panelSectionCollapsed || columns;
       updateResizerA11y(nav, resizer);
     }
   }
@@ -796,6 +1044,7 @@ function install(ctx) {
       resizingCleanup = null;
     }
     document.body.classList.remove("dsh-pin-resizing");
+    clearSidebarLayout();
     const nav = panelSectionNav ?? document.querySelector(`nav[${ATTR.panelSectionMoved}]`);
     const wrapper = panelSectionWrapper(nav);
     const header = document.querySelector(`[${ATTR.panelSectionHeader}]`);
@@ -837,6 +1086,7 @@ function install(ctx) {
       const header = container.querySelector(`[${ATTR.panelSectionHeader}]`);
       const resizer = container.querySelector(`[${ATTR.panelSectionResizer}]`);
       if (nav.hasAttribute(ATTR.panelSectionMoved) && header) {
+        applySidebarLayout(container);
         updatePanelSectionState(nav, header, resizer);
         return true;
       }
@@ -878,6 +1128,7 @@ function install(ctx) {
     panelSectionOrigin = origin;
     panelSectionNav = nav;
     panelSectionResizer = resizer;
+    applySidebarLayout(container);
     updatePanelSectionState(nav, header, resizer);
     return true;
   }
@@ -1290,6 +1541,21 @@ function install(ctx) {
     }
   }
 
+  /** 图标列里没有文字，用原生 tooltip 补上名字；切回其它布局时清掉。 */
+  function syncPanelTooltips(list) {
+    const iconMode = sidebarLayout !== "stacked" && list.closest(`[${ATTR.layout}]`) !== null;
+    for (const row of list.querySelectorAll(SELECTOR.panelRow)) {
+      if (iconMode) {
+        const label = row.getAttribute("aria-label");
+        if (label && row.getAttribute("title") !== label) row.setAttribute("title", label);
+        if (label) row.setAttribute("data-dsh-pin-tooltip", "");
+      } else if (row.hasAttribute("data-dsh-pin-tooltip")) {
+        row.removeAttribute("title");
+        row.removeAttribute("data-dsh-pin-tooltip");
+      }
+    }
+  }
+
   function syncPanels() {
     const list = panelListElement();
     if (!list) return;
@@ -1326,6 +1592,7 @@ function install(ctx) {
       if (!button) continue;
       placePanelButton(list, row, button);
     }
+    syncPanelTooltips(list);
   }
 
   function togglePanel(panelId) {
@@ -1519,6 +1786,10 @@ function install(ctx) {
       )) {
         node.remove();
       }
+      for (const row of document.querySelectorAll("[data-dsh-pin-tooltip]")) {
+        row.removeAttribute("title");
+        row.removeAttribute("data-dsh-pin-tooltip");
+      }
       for (const list of document.querySelectorAll(`[${ATTR.panelList}]`)) {
         list.removeAttribute(ATTR.panelList);
         if (list.hasAttribute("data-dsh-pin-positioned")) {
@@ -1550,6 +1821,12 @@ function install(ctx) {
       get panelSectionHeight() {
         return panelSectionHeight;
       },
+      get sidebarLayout() {
+        return sidebarLayout;
+      },
+      setSidebarLayout(value) {
+        setSidebarLayout(value);
+      },
       workspaceOrder,
       resync() {
         syncPanelSection();
@@ -1571,6 +1848,181 @@ function install(ctx) {
   } catch {
     /* ignore */
   }
+
+  // ── 设置分区 ──────────────────────────────────────────────────────
+
+  const LAYOUT_OPTIONS = [
+    { value: "stacked", title: "settings.optionStacked", desc: "settings.optionStackedDesc" },
+    { value: "columns-icons", title: "settings.optionIcons", desc: "settings.optionIconsDesc" },
+    { value: "columns-labels", title: "settings.optionLabels", desc: "settings.optionLabelsDesc" },
+  ];
+
+  /** 设置卡片里的三张小示意图（纯 SVG，跟随文字色）。 */
+  function layoutMiniDiagram(h, mode) {
+    const bar = (key, x, y, width, height, opacity) =>
+      h("rect", { key, x, y, width, height, rx: 2, fill: "currentColor", opacity });
+    const frame = h("rect", {
+      key: "frame",
+      x: 0.5,
+      y: 0.5,
+      width: 75,
+      height: 65,
+      rx: 5,
+      fill: "none",
+      stroke: "currentColor",
+      strokeOpacity: 0.24,
+    });
+    const lines = (x, width, startY) =>
+      [0, 1, 2, 3].map((index) => bar(`row-${index}`, x, startY + index * 9, width, 4, 0.12));
+    if (mode === "stacked") {
+      return h("svg", { viewBox: "0 0 76 66", role: "presentation", "aria-hidden": "true" }, [
+        frame,
+        bar("block", 6, 6, 64, 16, 0.2),
+        ...lines(6, 64, 29),
+      ]);
+    }
+    const columnWidth = mode === "columns-icons" ? 14 : 30;
+    const items = [0, 1, 2].map((index) =>
+      h("g", { key: `item-${index}` }, [
+        bar(`dot-${index}`, 6, 9 + index * 12, 10, 10, 0.22),
+        mode === "columns-labels" ? bar(`label-${index}`, 20, 12 + index * 12, 8, 4, 0.14) : null,
+      ]),
+    );
+    return h("svg", { viewBox: "0 0 76 66", role: "presentation", "aria-hidden": "true" }, [
+      frame,
+      ...items,
+      h("path", {
+        key: "divider",
+        d: `M${6 + columnWidth + 4} 4V62`,
+        stroke: "currentColor",
+        strokeOpacity: 0.18,
+      }),
+      ...lines(6 + columnWidth + 8, 64 - columnWidth - 4, 9),
+    ]);
+  }
+
+  /**
+   * 注册设置里的「侧栏布局」分区：与 dsh-better-sidebar 的「侧边卡片」同级。
+   * 只用客户端 slot，不新增宿主 RPC；偏好写 localStorage 后立刻重排侧栏。
+   */
+  function registerSettingsSection() {
+    if (typeof require !== "function" || !ctx.slots) return;
+    let React = null;
+    try {
+      React = require("react");
+    } catch {
+      return;
+    }
+    if (React === null || typeof React.createElement !== "function") return;
+    const h = React.createElement;
+
+    function LayoutNavIcon({ size }) {
+      return h(
+        "svg",
+        {
+          width: size,
+          height: size,
+          viewBox: "0 0 16 16",
+          fill: "none",
+          "aria-hidden": "true",
+          focusable: "false",
+        },
+        [
+          h("rect", {
+            key: "frame",
+            x: 2.4,
+            y: 3.2,
+            width: 11.2,
+            height: 9.6,
+            rx: 1.8,
+            stroke: "currentColor",
+            strokeWidth: 1.3,
+          }),
+          h("path", {
+            key: "split",
+            d: "M6.2 3.2v9.6",
+            stroke: "currentColor",
+            strokeWidth: 1.3,
+          }),
+        ],
+      );
+    }
+
+    function SidebarLayoutSection() {
+      const [selected, setSelected] = React.useState(() => sidebarLayout);
+      const choose = (value) => {
+        setSelected(value);
+        setSidebarLayout(value);
+      };
+      const choices = LAYOUT_OPTIONS.map((option) =>
+        h(
+          "button",
+          {
+            key: option.value,
+            type: "button",
+            role: "radio",
+            "aria-checked": selected === option.value ? "true" : "false",
+            "data-selected": selected === option.value ? "true" : "false",
+            className: "dsh-pin-settings-choice",
+            onClick: () => choose(option.value),
+          },
+          [
+            h("span", { key: "mini", className: "dsh-pin-settings-mini" }, layoutMiniDiagram(h, option.value)),
+            h("span", { key: "title", className: "dsh-pin-settings-choice-title" }, tr(option.title)),
+            h("span", { key: "desc", className: "dsh-pin-settings-choice-desc" }, tr(option.desc)),
+          ],
+        ),
+      );
+      return h("div", { className: "dsh-pin-settings" }, [
+        h("h2", { key: "title", className: "dsh-pin-settings-title" }, tr("settings.title")),
+        h("p", { key: "intro", className: "dsh-pin-settings-intro" }, tr("settings.intro")),
+        h("div", { key: "card", className: "dsh-pin-settings-card" }, [
+          h("div", { key: "group-title", className: "dsh-pin-settings-row-title" }, tr("settings.groupTitle")),
+          h("div", { key: "group-desc", className: "dsh-pin-settings-row-desc" }, tr("settings.groupDesc")),
+          h(
+            "div",
+            {
+              key: "choices",
+              className: "dsh-pin-settings-choices",
+              role: "radiogroup",
+              "aria-label": tr("settings.groupTitle"),
+            },
+            choices,
+          ),
+          h("p", { key: "hint", className: "dsh-pin-settings-hint" }, tr("settings.hint")),
+        ]),
+      ]);
+    }
+
+    try {
+      ctx.slots.inject("settings.section.icon", () =>
+        ctx.slots.register(
+          {
+            name: "settings.section.icon",
+            id: "sidebar-layout",
+            order: 110,
+            label: () => tr("settings.nav"),
+          },
+          LayoutNavIcon,
+        ),
+      );
+      ctx.slots.inject("settings.section", () =>
+        ctx.slots.register(
+          {
+            name: "settings.section",
+            id: "sidebar-layout",
+            order: 110,
+            label: () => tr("settings.nav"),
+          },
+          SidebarLayoutSection,
+        ),
+      );
+    } catch (error) {
+      lastError = String((error && error.message) || error);
+    }
+  }
+
+  registerSettingsSection();
 
   ctx.effect(() => attach(), "dsh-pin: sidebar pins");
 }
