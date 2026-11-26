@@ -31,10 +31,14 @@ const pageExpr = (fn, ...args) => `(${fn.toString()})(${args.map((a) => JSON.str
 function inspectSection() {
   const nav = document.querySelector('nav[class*="panelList"]');
   const header = document.querySelector('[data-dsh-pin-panel-section-header]');
+  const resizer = document.querySelector('[data-dsh-pin-panel-section-resizer]');
+  const section = document.querySelector('[data-dsh-pin-panel-section]');
   const origin = document.querySelector('[data-dsh-pin-panel-section-origin]');
   const workspaceRow = document.querySelector('[data-row-key^="workspace:"]');
   const root = nav ? nav.closest('[class*="_root"]') : null;
-  const parent = nav ? nav.parentElement : null;
+  // 插件区外壳（section）是容器里唯一的 grid/flex 子元素；标题与列表都在它内部。
+  const parent = section ? section.parentElement : nav ? nav.parentElement : null;
+  const local = section ? [...section.children] : parent ? [...parent.children] : [];
   let branch = workspaceRow;
   while (branch && branch.parentElement !== parent) branch = branch.parentElement;
   const children = parent ? [...parent.children] : [];
@@ -47,8 +51,16 @@ function inspectSection() {
         .find((r) => r.getAttribute('aria-selected') === 'true' || r.getAttribute('aria-current') === 'true' ||
           /\b(selected|active|current)\b/i.test(r.className) || /\b(selected|active|current)\b/i.test(r.parentElement?.className || ''))
     : null;
+  const headerRect = header ? header.getBoundingClientRect() : null;
+  const navRect = nav ? nav.getBoundingClientRect() : null;
   return {
     navCount: document.querySelectorAll('nav[class*="panelList"]').length,
+    sectionCount: document.querySelectorAll('[data-dsh-pin-panel-section]').length,
+    sectionLocal: { header: local.indexOf(header), nav: local.indexOf(nav), resizer: local.indexOf(resizer) },
+    parentLocal: { section: children.indexOf(section), nav: children.indexOf(nav), workspace: children.indexOf(branch) },
+    headerWidth: headerRect ? +headerRect.width.toFixed(1) : null,
+    navWidth: navRect ? +navRect.width.toFixed(1) : null,
+    headerNavOverlap: headerRect && navRect ? +Math.max(0, headerRect.bottom - navRect.top).toFixed(1) : null,
     moved: nav?.hasAttribute('data-dsh-pin-panel-section-moved') ?? false,
     header: !!header,
     origin: !!origin,
@@ -57,7 +69,12 @@ function inspectSection() {
     navHidden: nav?.hidden ?? null,
     count: header?.querySelector('.dsh-pin-panel-section-count')?.textContent ?? null,
     panelCount: panelRows.length,
-    order: { header: children.indexOf(header), nav: children.indexOf(nav), workspace: children.indexOf(branch) },
+    order: {
+      widget: children.indexOf(section) >= 0 ? children.indexOf(section) : children.indexOf(nav),
+      header: local.indexOf(header),
+      nav: local.indexOf(nav),
+      workspace: children.indexOf(branch),
+    },
     rootWidth: root ? +root.getBoundingClientRect().width.toFixed(1) : null,
     selectedLabel: selected?.getAttribute('aria-label') ?? null,
     navHeight: nav ? +nav.getBoundingClientRect().height.toFixed(1) : null,
@@ -81,8 +98,18 @@ try {
   const s = await cdp.evaluate(pageExpr(inspectSection));
   check(
     '完整插件列表位于工作区浏览区上方，且只保留一份',
-    s.moved && s.header && s.navCount === 1 && s.order.header >= 0 && s.order.header < s.order.nav && s.order.nav < s.order.workspace,
+    s.moved && s.header && s.navCount === 1 && s.order.widget >= 0 && s.order.widget < s.order.workspace,
     JSON.stringify(s.order),
+  );
+  check(
+    '标题、列表、拖拽条同属一个插件区外壳，标题在列表之上',
+    s.sectionCount === 1 && s.sectionLocal.header === 0 && s.sectionLocal.nav === 1 && s.parentLocal.section >= 0 && s.parentLocal.nav === -1,
+    JSON.stringify({ section: s.sectionLocal, parent: s.parentLocal }),
+  );
+  check(
+    '标题占满列表宽度且不与第一行面板重叠（grid 侧栏回归）',
+    s.headerWidth !== null && s.navWidth !== null && Math.abs(s.headerWidth - s.navWidth) <= 1 && s.headerNavOverlap === 0,
+    JSON.stringify({ headerWidth: s.headerWidth, navWidth: s.navWidth, overlap: s.headerNavOverlap }),
   );
   check('保留原位置标记（origin marker）用于安全恢复', s.origin === true);
   check(

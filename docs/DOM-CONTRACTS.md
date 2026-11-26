@@ -318,4 +318,82 @@ afterRender= ["记忆卡","Plugins","Automation tasks","用量统计","便签墙
 - **高度**：展开时 `max-height: min(36vh, 360px)`（约侧栏三分之一），`overflow-y:auto` 独立滚动。
 - **状态**：`dsh-pin.panel-section.v1` = `expanded` | `collapsed`；无值时窄视口（≤720px）默认收起，否则展开。
 - **可测钩子**：`window.__dshPin.panelSectionCollapsed`；E2E 见 `test/e2e/panel-section.mjs`。
+> **rc.5 起改成了 grid 侧栏，标题/拖拽条不能再与 `nav` 平级挂在容器上，见 §13。**
+
 - **可调高度**：列表下方插一条 `div[data-dsh-pin-panel-section-resizer]`（`role=separator`，`tabindex=0`）。指针上下拖动改 `nav.style.maxHeight`（像素），按 `dsh-pin.panel-section-height.v1` 持久化；`↑/↓` 步进 24px（Shift 64px），`Home` 或双击恢复默认上限。收起或 rail 时该条 `hidden`。上限上限为侧栏高度的 72%，下限 120px。
+
+## 13. grid 版侧栏：插件区外壳（2026-11-26，DSH 0.2.2-rc.5）
+
+> 在 Desktop 0.2.2-rc.5（`kB3qhq_*` 哈希）实测。这一版把侧栏滚动区改成了 CSS grid，
+> §12 里「标题/列表作为根的直接 flex 子元素」的假设失效，直接表现为样式错乱。
+
+### 13.1 宿主结构
+
+```html
+<div class="kB3qhq_scrollRegion">
+  <div class="kB3qhq_scrollArea" data-sidebar-scrollport>   <!-- display:grid -->
+    <span class="kB3qhq_scrollArea:before"/>                 <!-- 占位伪元素 -->
+    <nav class="kB3qhq_panelList"/>                          <!-- grid-area: 2/2 -->
+    <div class="kB3qhq_regionArea">…工作区…</div>            <!-- grid-area: 4/2 -->
+    <span class="kB3qhq_scrollArea:after"/>
+  </div>
+</div>
+```
+
+- `scrollArea`：`grid-template-columns: 4px minmax(0,1fr) calc(var(--dsh-sidebar-inline-padding) - 2px)`；
+  `grid-template-rows: 8px max-content 2px max-content`，`align-content:start`。
+  第 1 列 4px 是滚动条槽，第 1/3 行是 8px / 2px 的留白行。
+- `panelList` 与 `regionArea` 各自写死 `grid-area: 2/2`、`4/2`；**新增的 grid 子元素没有
+  指定行列时会被自动放进第一行第一列（4px 宽）**。
+
+### 13.2 rc.5 上的故障现象
+
+旧实现把标题 `button[data-dsh-pin-panel-section-header]` 和拖拽条
+`div[data-dsh-pin-panel-section-resizer]` 与 `nav` 平级插进 `scrollArea`：
+
+- 标题落到 4px 槽里，`width:100%` 解析成 4px：标题文字被裁掉、只剩数字和箭头「13 ⌄」，
+  且 `min-height:30px` 溢出行高，压在第一行面板上；
+- 拖拽条被塞进第三列，宽度归零，看不到也拖不动；
+- 实测：`header {x:16, w:4, h:30}`、`nav {y:128}`，重叠 22px。
+
+### 13.3 现在的做法：一个外壳装三件东西
+
+```html
+<div data-dsh-pin-panel-section class="dsh-pin-panel-section"> <!-- 单个 grid 子元素 -->
+  <button data-dsh-pin-panel-section-header>插件 13 ⌄</button>
+  <nav class="…panelList" data-dsh-pin-panel-section-moved>…</nav>
+  <div data-dsh-pin-panel-section-resizer></div>
+</div>
+<div class="kB3qhq_regionArea">…</div>
+```
+
+- 外壳 CSS：`display:flex; flex-direction:column; min-width:0; min-height:0`，
+  并用 `grid-column: 2; grid-row: 2` 兜底。
+- JS 在创建外壳时把 `nav` 的 computed `grid-column`/`grid-row` 复刻到外壳上，宿主以后
+  换格子也跟随；旧版 flex 侧栏里这两个属性不生效，外壳就是普通块级容器。
+- 标题/列表/拖拽条的插入、收起、rail、拖拽改高逻辑不变，只是父节点从 `scrollArea`
+  换成外壳；`restorePanelSection()` 会先把 `nav` 移到 origin 锚点之后，再移除外壳。
+- 代价：`nav` 不再是 `scrollArea` 的直接子元素。React 在这一版不会重排/卸载 `nav`
+  （面板列表始终存在，子节点顺序固定），实测普通重渲染、切换面板、rail 折叠展开都不
+  触发父级 DOM 操作；如果未来宿主开始移动 `nav`，需要重新评估。
+- 附带修复：标题在 rail 下由 `header.hidden = true` 隐藏，但 `.dsh-pin-panel-section-header`
+  的 `display:flex` 会盖过 UA 的 `[hidden]{display:none}`，导致 56px 窄条里仍露出一条
+  30px 高的标题。补了 `.dsh-pin-panel-section-header[hidden]{display:none !important}`。
+
+### 13.4 复跑方式
+
+```bash
+# 临时目录里装 rc.5 的 CLI（不要动全局安装）
+npm_config_cache=/tmp/npm-cache npm i @deepseek-ai/dsh@0.2.2-rc.5 --prefix /tmp/pin-dsh
+# 用临时 DSH_HOME + 链接了本仓库的 pin-lab2 profile 启动
+DSH_HOME=/tmp/pin-dsh-home /tmp/pin-dsh/node_modules/.bin/dsh --profile pin-lab2 --no-open --port 3092
+# 无头 Chrome + e2e（URL 要带启动日志里的 token）
+DSH_PIN_CDP=http://127.0.0.1:9222 \
+DSH_PIN_LAB_URL='http://127.0.0.1:3092/?token=…' \
+DSH_PIN_TARGET=127.0.0.1:3092 node test/e2e/panel-section.mjs
+```
+
+`test/e2e/panel-section.mjs` 增加了两条回归断言：标题/列表/拖拽条同属一个外壳且顺序
+正确；标题宽度等于列表宽度、与第一行重叠为 0。实测 rc.5：`header 264×30 @ y=116`、
+`nav 264×100 @ y=146`、重叠 0；rc.1（flex 侧栏）同一组坐标为 `114 / 144 / 265 / 275`，
+与改造前一致。
