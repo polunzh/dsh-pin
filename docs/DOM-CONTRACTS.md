@@ -490,7 +490,7 @@ node test/e2e/sidebar-layout.mjs
 
 | 项 | 契约 |
 |---|---|
-| 可拖元素 | `nav[data-dsh-pin-list]` 的每个面板直接子元素（新版 `div.panelEntry`，旧版行本身）加 `draggable="true"` 与 `data-dsh-pin-draggable`；More 启动器不加 |
+| 可拖元素 | `nav[data-dsh-pin-list]` 的每个面板直接子元素（新版 `div.panelEntry`，旧版行本身）加 `draggable="true"` 与 `data-dsh-pin-draggable`；行按钮本身也加 `draggable="true"`（WebKit 不会从 draggable 祖先里的 `<button>` 发起拖动）；More 启动器不加 |
 | dragstart | 原生 DnD 在 draggable 元素上触发（不是里面的 `button.panelRow`）；插件同时接受行按钮与 `panelEntry` 两种 target |
 | 拖动中源行 | 减少动态效果时 `data-dsh-pin-drag-source="<panelId>"`，CSS 透明度 0.45；默认走 §15.4 的 `data-dsh-pin-ghost` 空槽 |
 | 目标插入线 | 减少动态效果时，目标 direct child 上 `data-dsh-pin-drop="before|after"`；2px `--dsw-alias-state-business-primary`，左右各内缩 8px，`::before/::after` 绘制 |
@@ -527,7 +527,7 @@ node test/e2e/sidebar-layout.mjs
 | 项 | 契约 |
 |---|---|
 | 启用条件 | `matchMedia("(prefers-reduced-motion: reduce)")` 为 false 且面板行 ≥ 2；否则沿用 15.1 的插入线路径 |
-| 拖动状态 | 列表 `nav[data-dsh-pin-sorting]`；源行（列表直接子元素）`data-dsh-pin-ghost="<panelId>"` |
+| 拖动状态 | 列表 `nav[data-dsh-pin-sorting]`；源行（列表直接子元素）`data-dsh-pin-ghost="<panelId>"`；进入实际让位推迟到 dragstart 返回后的下一个任务，避免 WebKit 因源元素被改动而取消拖动 |
 | 空槽 | 源行内容 `visibility:hidden`，entry 保留高度；背景 9% 强调色、`outline:1px dashed`、`outline-offset:-1px`；`pointer-events:none`，否则源行被 transform 到目标槽后浏览器会把它当拖拽源自身而不发 dragover/drop |
 | 让位 | 每行只写 `transform: translateY(...)`；目标槽由 `panelSlotTops()` 按视觉顺序、行高、行距计算；行过渡 260ms `cubic-bezier(.22,1.18,.36,1)` |
 | 目标判定 | 指针的列表内容坐标（`clientY - listRect.top + scrollTop`）与槽位中线比较；不读正在过渡中的实时行中心，避免抖动 |

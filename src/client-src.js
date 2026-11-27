@@ -1747,9 +1747,17 @@ function install(ctx) {
     if (draggable) {
       if (entry.getAttribute("draggable") !== "true") entry.setAttribute("draggable", "true");
       entry.setAttribute("data-dsh-pin-draggable", "");
+      // WebKit 不会从 draggable 祖先里的 <button> 发起拖动；把行按钮本身也标成
+      // draggable，Chrome 与 Safari 都能从按钮/图标上开始拖。
+      if (row !== entry) {
+        if (row.getAttribute("draggable") !== "true") row.setAttribute("draggable", "true");
+        row.setAttribute("data-dsh-pin-draggable-row", "");
+      }
     } else {
       if (entry.hasAttribute("draggable")) entry.removeAttribute("draggable");
       entry.removeAttribute("data-dsh-pin-draggable");
+      if (row.hasAttribute("draggable")) row.removeAttribute("draggable");
+      row.removeAttribute("data-dsh-pin-draggable-row");
     }
   }
 
@@ -2497,16 +2505,24 @@ function install(ctx) {
     if (!entry) return;
     const usesMotion = motionAllowed();
     const dragImage = usesMotion ? createPanelDragImage(entry) : null;
-    const started = usesMotion ? startPanelMotion(list, entry, panelId) : null;
     draggingPanelId = panelId;
-    if (!started) {
-      if (dragImage) dragImage.node.remove();
+    if (!usesMotion) {
       entry.setAttribute(ATTR.panelDragSource, panelId);
+    } else {
+      /*
+       * WebKit 会在 dragstart 里改动拖拽源（隐藏内容、加 transform）时取消拖动。
+       * 等 dragstart 返回后的下一个任务再进入让位状态；Chrome 也不受影响。
+       */
+      laterMotion(() => {
+        if (draggingPanelId !== panelId || panelMotion) return;
+        startPanelMotion(list, entry, panelId);
+        clearPanelDropMarks();
+      }, 0);
     }
     try {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", `dsh-pin-panel:${panelId}`);
-      if (started && dragImage) {
+      if (usesMotion && dragImage) {
         // hotspot 放在影像下缘下方 12px：影像浮在指针上方，不遮住空槽。
         event.dataTransfer.setDragImage(
           dragImage.node,
@@ -2770,6 +2786,10 @@ function install(ctx) {
       for (const entry of document.querySelectorAll("[data-dsh-pin-draggable]")) {
         entry.removeAttribute("draggable");
         entry.removeAttribute("data-dsh-pin-draggable");
+      }
+      for (const row of document.querySelectorAll("[data-dsh-pin-draggable-row]")) {
+        row.removeAttribute("draggable");
+        row.removeAttribute("data-dsh-pin-draggable-row");
       }
       for (const list of document.querySelectorAll(`[${ATTR.panelList}]`)) {
         list.removeAttribute(ATTR.panelList);
