@@ -492,8 +492,8 @@ node test/e2e/sidebar-layout.mjs
 |---|---|
 | 可拖元素 | `nav[data-dsh-pin-list]` 的每个面板直接子元素（新版 `div.panelEntry`，旧版行本身）加 `draggable="true"` 与 `data-dsh-pin-draggable`；More 启动器不加 |
 | dragstart | 原生 DnD 在 draggable 元素上触发（不是里面的 `button.panelRow`）；插件同时接受行按钮与 `panelEntry` 两种 target |
-| 拖动中源行 | `data-dsh-pin-drag-source="<panelId>"`；CSS 透明度 0.45 |
-| 目标插入线 | 目标 direct child 上 `data-dsh-pin-drop="before|after"`；2px `--dsw-alias-state-business-primary`，左右各内缩 8px，`::before/::after` 绘制 |
+| 拖动中源行 | 减少动态效果时 `data-dsh-pin-drag-source="<panelId>"`，CSS 透明度 0.45；默认走 §15.4 的 `data-dsh-pin-ghost` 空槽 |
+| 目标插入线 | 减少动态效果时，目标 direct child 上 `data-dsh-pin-drop="before|after"`；2px `--dsw-alias-state-business-primary`，左右各内缩 8px，`::before/::after` 绘制 |
 | 放下 | 按指针 `clientY` 与目标行中线判断前后；顺序写 `dsh-pin.panel-order.v1`，`dsh-pin.panels.v1` 裁成「从第 1 位起连续的置顶 id」 |
 | 新面板 | 不在顺序里的 id 按注册顺序追加到末尾；卸载的 id 从顺序与置顶集合剔除 |
 | 首次迁移 | 没有顺序键（或全是未知 id）时，按 `planPanelOrder(注册顺序, 置顶)` 生成并写盘 |
@@ -521,3 +521,26 @@ node test/e2e/sidebar-layout.mjs
 
 `window.__dshPin` 新增 `panelOrder`（当前完整顺序，只读 getter）。E2E 通过
 `dsh-pin.panel-order.v1` / `dsh-pin.panels.v1` / `dsh-pin.workspaces.v1` 与 DOM 顺序交叉验证。
+
+### 15.4 Dock 式让位（2026-11-27，DSH 0.2.2-rc.5 实测）
+
+| 项 | 契约 |
+|---|---|
+| 启用条件 | `matchMedia("(prefers-reduced-motion: reduce)")` 为 false 且面板行 ≥ 2；否则沿用 15.1 的插入线路径 |
+| 拖动状态 | 列表 `nav[data-dsh-pin-sorting]`；源行（列表直接子元素）`data-dsh-pin-ghost="<panelId>"` |
+| 空槽 | 源行内容 `visibility:hidden`，entry 保留高度；背景 9% 强调色、`outline:1px dashed`、`outline-offset:-1px`；`pointer-events:none`，否则源行被 transform 到目标槽后浏览器会把它当拖拽源自身而不发 dragover/drop |
+| 让位 | 每行只写 `transform: translateY(...)`；目标槽由 `panelSlotTops()` 按视觉顺序、行高、行距计算；行过渡 260ms `cubic-bezier(.22,1.18,.36,1)` |
+| 目标判定 | 指针的列表内容坐标（`clientY - listRect.top + scrollTop`）与槽位中线比较；不读正在过渡中的实时行中心，避免抖动 |
+| 浮动影像 | 克隆 entry，去掉图钉，`scale(1.03)`、阴影、95% 不透明；`setDragImage(clone, w/2, h+12)`，影像浮在指针上方、不挡空槽 |
+| 放下 | 顺序写 `panel-order.v1`，置顶裁前缀；DOM 重排后对每行做 FLIP（反向 transform → 0，260ms）；落点 entry 加 `data-dsh-pin-landed` 做 180ms 回弹 |
+| 取消 | 移除 ghost，`transform` 过渡归零，300ms 后清 `data-dsh-pin-sorting`；顺序不变 |
+| 减少动态效果 | 不建 ghost/浮动影像/transform；`data-dsh-pin-drop` 插入线恢复；松手立即重排 |
+| 工作区落点 | 拖动中不动行；`dragstart` 记 groupSection 的内容坐标，宿主顺序落定后对移动过的组做一次 FLIP，组上临时 `data-dsh-pin-ws-settling` |
+| 可测钩子 | `window.__dshPin.motionStats`（`panelDrops` / `workspaceSettles` 计数）、`panelMotionActive` |
+
+实测校验（lab rc.5，6 个面板 / 9 个工作区）：
+- 拖动中 `data-dsh-pin-sorting` 存在、源 entry 有 `data-dsh-pin-ghost`、至少两行带非零 transform、`data-dsh-pin-drop` 为 0；
+- 松手后 `motionStats.panelDrops` +1，`data-dsh-pin-sorting`/ghost/transform 在 300ms 内清空；
+- Esc 取消后顺序不变、无残留；
+- `Emulation.setEmulatedMedia` 设 `prefers-reduced-motion: reduce` 后没有 ghost/transform，插入线存在；
+- 工作区拖动放下后 `motionStats.workspaceSettles` +1，settling 属性 300ms 后消失。

@@ -6,6 +6,7 @@ import {
   findWorkspaceRecord,
   movePanelByStep,
   normalizePanelOrder,
+  panelSlotTops,
   orderWithPinnedFirst,
   parsePanelOrder,
   parsePanelPins,
@@ -15,6 +16,7 @@ import {
   planPanelPin,
   planPanelUnpin,
   pinnedPrefix,
+  resolvePanelGap,
   planPinRestore,
   planPinWorkspace,
   planUnpinWorkspace,
@@ -393,4 +395,32 @@ test("planPanelUnpin clears the mark and leaves the item after the remaining pin
     order: ["a", "b"],
     pins: ["a"],
   });
+});
+
+test("panelSlotTops lays out equal and uneven rows with gaps", () => {
+  assert.deepEqual(panelSlotTops(["a", "b", "c"], { a: 30, b: 30, c: 30 }, 2, 10), {
+    a: 10,
+    b: 42,
+    c: 74,
+  });
+  assert.deepEqual(panelSlotTops(["x", "y"], { x: 20, y: 40 }, 0, 0), { x: 0, y: 20 });
+  assert.deepEqual(panelSlotTops([], {}, 2, 5), {});
+});
+
+test("resolvePanelGap decides by slot midpoints and can reach both ends", () => {
+  const heights = { a: 30, b: 30, c: 30, d: 30 };
+  const base = 0;
+  const gap = 2;
+  // a b c d, source c, pointer above b's midpoint => insert at head
+  let result = resolvePanelGap({ order: ["a", "b", "c", "d"], heights, gap, base, sourceId: "c", pointerY: 1 });
+  assert.deepEqual(result, { order: ["c", "a", "b", "d"], index: 0 });
+  // pointer below all midpoints => append
+  result = resolvePanelGap({ order: ["a", "b", "c", "d"], heights, gap, base, sourceId: "c", pointerY: 500 });
+  assert.deepEqual(result, { order: ["a", "b", "d", "c"], index: 3 });
+  // pointer between b and d mids (c is excluded from "others")
+  result = resolvePanelGap({ order: ["a", "b", "c", "d"], heights, gap, base, sourceId: "c", pointerY: 50 });
+  assert.deepEqual(result, { order: ["a", "b", "c", "d"], index: 2 });
+  // unknown source leaves order alone
+  result = resolvePanelGap({ order: ["a", "b"], heights, gap, base, sourceId: "z", pointerY: 0 });
+  assert.deepEqual(result, { order: ["a", "b"], index: -1 });
 });

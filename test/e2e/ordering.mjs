@@ -132,6 +132,29 @@ async function mouseDrag({ x, fromY, toY, releaseWait = 900 }) {
   await cdp.wait(releaseWait);
 }
 
+/** 拖动中途停在目标上，读一次状态，再松手；用于验证 Dock 让位。 */
+async function dragPanelWithProbe(rows, fromIndex, toY) {
+  const src = rows[fromIndex];
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: src.x, y: src.mid });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: src.x, y: src.mid, button: 'left', clickCount: 1 });
+  for (let step = 1; step <= 10; step += 1) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: src.x,
+      y: src.mid + ((toY - src.mid) * step) / 10,
+      button: 'left',
+      buttons: 1,
+    });
+    await cdp.wait(45);
+  }
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: src.x, y: toY, button: 'left', buttons: 1 });
+  await cdp.wait(350);
+  const mid = await snapshot();
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: src.x, y: toY, button: 'left', clickCount: 1 });
+  await cdp.wait(900);
+  return mid;
+}
+
 async function snapshot() {
   return cdp.evaluate(`(() => {
     const nav = document.querySelector('nav[class*="panelList"]');
@@ -154,6 +177,10 @@ async function snapshot() {
       storedPins: localStorage.getItem('dsh-pin.panels.v1'),
       dropMarks: document.querySelectorAll('[data-dsh-pin-drop]').length,
       dragSources: document.querySelectorAll('[data-dsh-pin-drag-source]').length,
+      sorting: !!document.querySelector('[data-dsh-pin-sorting]'),
+      ghost: document.querySelector('[data-dsh-pin-ghost]')?.getAttribute('data-dsh-pin-ghost') ?? null,
+      transformed: [...document.querySelectorAll('[data-dsh-pin-draggable]')].filter((el) => el.style.transform).length,
+      motionStats: hook?.motionStats ?? { panelDrops: 0, workspaceSettles: 0 },
       layout: hook?.sidebarLayout ?? null,
       records: hook?.workspaceRecords ?? null,
       workspaceOrder: hook?.workspaceOrder?.() ?? [],
@@ -212,9 +239,15 @@ try {
     const rows = await panelRows();
     check('每个面板行（列表直接子元素）带 draggable=true', rows.every((row) => row.draggable), JSON.stringify(rows.map((row) => row.draggable)));
 
-    /* ---------- 1. 拖动：第二行移到第一行前面 ---------- */
-    await mouseDrag({ x: rows[1].x, fromY: rows[1].mid, toY: rows[0].top + 4 });
+    /* ---------- 1. 拖动：第二行移到第一行前面（顺带验证 Dock 让位） ---------- */
+    const mid = await dragPanelWithProbe(rows, 1, rows[0].top + 4);
+    check(
+      '拖动中：源行变空槽、其它行有位移、没有插入线',
+      mid.ghost === ids[1] && mid.sorting === true && mid.transformed > 0 && mid.dropMarks === 0,
+      JSON.stringify({ ghost: mid.ghost, sorting: mid.sorting, transformed: mid.transformed, lines: mid.dropMarks }),
+    );
     state = await snapshot();
+    check('拖动松手后跑完一次让位收尾', state.motionStats.panelDrops >= 1, JSON.stringify(state.motionStats));
     check('拖动后顺序立即变化', state.order[0] === ids[1], JSON.stringify(state.order));
     check('拖动后 DOM 顺序与记录一致', JSON.stringify(state.domIds) === JSON.stringify(state.order), JSON.stringify(state.domIds));
     check('拖动后无插入线/源行残留', state.dropMarks === 0 && state.dragSources === 0, JSON.stringify({ dropMarks: state.dropMarks, dragSources: state.dragSources }));
@@ -336,6 +369,7 @@ try {
       await cdp.wait(1600);
       const second = await snapshot();
       check('等一段时间后顺序仍然稳定（无回弹）', JSON.stringify(second.workspaceOrder) === JSON.stringify(first.workspaceOrder), JSON.stringify(second.workspaceOrder.slice(0, 3)));
+      check('工作区松手后执行了一次滑入动画', second.motionStats.workspaceSettles >= 1, JSON.stringify(second.motionStats));
 
       // 键盘移动工作区
       const kbId = second.workspaceOrder[0];
@@ -349,6 +383,28 @@ try {
   } else {
     skip('工作区不足三行，跳过拖动断言', JSON.stringify(wsOrder));
   }
+  /* ---------- 9. 减少动态效果：回到插入线 ---------- */
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
+  await cdp.wait(300);
+  await cdp.evaluate(`window.__dshPin.setSidebarLayout('stacked')`);
+  await cdp.wait(500);
+  const reducedRows = await panelRows();
+  if (reducedRows.length >= 2) {
+    const beforeDrops = (await snapshot()).motionStats.panelDrops;
+    const reducedMid = await dragPanelWithProbe(reducedRows, 1, reducedRows[0].top + 4);
+    check(
+      '减少动态效果：没有空槽/位移，改为插入线',
+      reducedMid.sorting === false && reducedMid.ghost === null && reducedMid.transformed === 0 && reducedMid.dropMarks >= 1,
+      JSON.stringify({ sorting: reducedMid.sorting, ghost: reducedMid.ghost, transformed: reducedMid.transformed, lines: reducedMid.dropMarks }),
+    );
+    check('减少动态效果：不累加动画统计', reducedMid.motionStats.panelDrops === beforeDrops, JSON.stringify(reducedMid.motionStats));
+  } else {
+    skip('减少动态效果检查：面板不足两行', String(reducedRows.length));
+  }
+  await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+
 } finally {
   await cdp.evaluate(`(() => {
     try {

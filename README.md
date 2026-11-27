@@ -36,13 +36,16 @@ The button matches the native row buttons (24×24 hit area) and never opens or c
 
 ## Reorder by dragging
 
-Drag a plugin row or a workspace row anywhere in its list; the order is saved on drop. A 2px accent line marks the landing spot, the dragged row fades, and no new handle or button is added.
+Drag a plugin row and it lifts under the pointer while its old slot becomes a dashed, accent-tinted gap. The rows spring aside like the macOS Dock, the gap follows the pointer, and the row lands exactly where the gap sits. Workspace rows keep DSH's native drop indicator while dragging and slide into their new position after the drop.
 
-![Dragging a plugin row](assets/08-order-en.png)
+![Dragging a plugin row](assets/09-order-motion-en.png)
+
+The row itself becomes the dashed gap and is hidden while the floating drag image follows the pointer, so the static screenshot only shows the gap.
 
 - **Plugins** keep their order in this browser (`dsh-pin.panel-order.v1`). New panels join at the end. Reordering inside the pinned block keeps the pins; a panel dragged out of the block loses its pin and stays where you dropped it.
-- **Workspaces** are persisted by the host through `workspaces.insertBefore`. A pinned workspace dragged away no longer snaps back; pins that end up below an unpinned row are cleared.
+- **Workspaces** are persisted by the host through `workspaces.insertBefore`. A pinned workspace dragged away no longer snaps back; pins that end up below an unpinned row are cleared. The dropped group (including expanded sessions) slides into place.
 - **Keyboard** — focus a row and press `Alt+↑` / `Alt+↓` to move it one slot. The move is announced with a toast and focus stays on the row.
+- **Reduce Motion** — with the system setting on, the gap/lift animation is replaced by the 2px accent line; the drop still lands on the indicated slot.
 - Plugin icons can still be dragged in the 56px rail; workspace rows are not rendered there.
 - Touch drag is not supported, matching the host's own workspace drag.
 
@@ -88,7 +91,8 @@ Side by side with icons at the default 280px sidebar — the plugin column takes
 - Unpinning a workspace inserts it before the workspace that used to follow it; a missing anchor falls back to the end of the list.
 - New workspaces are created at the head of the registry. The plugin watches order changes and pulls the surviving pinned prefix back up, leaving the rest alone.
 - Panel order is DOM-only: rows are moved and the full order is stored under `dsh-pin.panel-order.v1`. The first load seeds it from the pinned prefix plus registration order; new panels append.
-- Dragging uses the same native HTML5 drag the host already uses for workspaces. On drop, the list is reordered, the order saved, and pins trimmed to the contiguous top block.
+- Dragging uses the same native HTML5 drag the host already uses for workspaces. During the drag the plugin list is not reordered: every row is translated to its visual slot, the source row becomes the gap, and the DOM commits on drop with a FLIP settle. Pins are trimmed to the contiguous top block.
+- Workspace drops keep the host's drag target logic untouched; after the order settles, moved `groupSection`s get one FLIP slide.
 - While a workspace is being dragged, the pin self-heal pauses. When the drop settles, pin records that are no longer in the top block are removed, so a manual move is never pulled back.
 - Moving the list reuses the host's own `nav[class*="panelList"]`: it records a hidden origin marker, then inserts the native `nav` before the workspace branch. If the expected DOM changes, it puts the `nav` back by the marker and leaves the original sidebar working.
 - Newer DSH builds ship their own panel unpin pin (a gray filled pin shown on row hover). dsh-pin hides it and draws its own pin, so each row shows a single pin that turns accent-blue when pinned.
@@ -102,6 +106,7 @@ Side by side with icons at the default 280px sidebar — the plugin column takes
 - "Ungrouped" is not a real workspace and cannot be pinned.
 - Workspace order is global to the host; panel order is per browser.
 - Touch drag is not supported.
+- Reduce Motion disables the Dock gap animation and the drop slide; the accent line returns.
 - "More" is not a panel and always stays last.
 - Unpinning a panel moves it below the remaining pinned rows rather than back to its old registration slot.
 - Depends on internal DOM (`data-row-key`, `panelRow`/`panelEntry`, React fiber), so a major DSH upgrade can disable the buttons until the selectors are updated. The plugin section fails open: with no matching marker it restores the original layout.

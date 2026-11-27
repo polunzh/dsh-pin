@@ -64,6 +64,10 @@ const ATTR = {
   panelSectionResizer: "data-dsh-pin-panel-section-resizer",
   panelDrop: "data-dsh-pin-drop",
   panelDragSource: "data-dsh-pin-drag-source",
+  panelSorting: "data-dsh-pin-sorting",
+  panelGhost: "data-dsh-pin-ghost",
+  panelLanded: "data-dsh-pin-landed",
+  workspaceSettling: "data-dsh-pin-ws-settling",
   layout: "data-dsh-pin-panel-layout",
   tip: "data-dsh-pin-tip",
   pluginCol: "--dsh-pin-plugin-col",
@@ -300,6 +304,38 @@ nav[class*="panelList"] button[class*="panelUnpin"] {
  */
 [${ATTR.panelDragSource}] {
   opacity: 0.45;
+}
+/*
+ * Dock 式让位：拖动期间所有面板行只做 translateY，由 CSS 统一过渡；源行变成虚线空槽。
+ * 行内内容用 visibility 隐藏而不是 display:none，保证槽位高度不变。
+ */
+[${ATTR.panelSorting}] > [data-dsh-pin-draggable] {
+  transition: transform 260ms cubic-bezier(0.22, 1.18, 0.36, 1);
+  will-change: transform;
+}
+[${ATTR.panelGhost}] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 9%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 45%, transparent);
+  outline-offset: -1px;
+  border-radius: var(--dsw-radius-md, 10px);
+  /* 源行被 transform 到目标槽位后，如果它还能命中，指针落在槽里时浏览器
+     认为拖到了拖拽源自身，不再发 dragover/drop。让空槽对指针透明。 */
+  pointer-events: none;
+}
+[${ATTR.panelGhost}] > * {
+  visibility: hidden !important;
+}
+[${ATTR.panelLanded}] button[class*="panelRow"] {
+  animation: dsh-pin-land 180ms cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+@keyframes dsh-pin-land {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
+[${ATTR.workspaceSettling}] {
+  transition: transform 260ms cubic-bezier(0.22, 1.18, 0.36, 1);
+  will-change: transform;
 }
 [${ATTR.panelList}] > [${ATTR.panelDrop}] {
   position: relative;
@@ -737,6 +773,9 @@ ${SELECTOR.rowActions ? "" : ""}
   .dsh-pin-button,
   .dsh-pin-panel-section-chevron,
   .dsh-pin-panel-section-resizer::before { transition: none; }
+  [${ATTR.panelSorting}] > [data-dsh-pin-draggable],
+  [${ATTR.workspaceSettling}] { transition: none; }
+  [${ATTR.panelLanded}] button[class*="panelRow"] { animation: none; }
 }
 `;
   document.head.appendChild(style);
@@ -788,6 +827,20 @@ function install(ctx) {
   let workspaceDragStartOrder = [];
   /** 拖动结束后让置顶自愈静默一小段时间，等宿主顺序落定。 */
   let workspaceRestoreSuppressUntil = 0;
+  /**
+   * 面板拖动中的 Dock 式让位状态；null 表示没在动画模式拖动。
+   * @type {null | {
+   *   list: HTMLElement, sourceId: string, initialOrder: string[], visualOrder: string[],
+   *   heights: Record<string, number>, gap: number, baseTop: number,
+   *   entries: Map<string, HTMLElement>, lastY: number
+   * }}
+   */
+  let panelMotion = null;
+  /** 工作区拖动开始时的 groupSection 顶坐标，用于松手后的 FLIP。 */
+  let workspaceDragRects = new Map();
+  /** 动画清理定时器；卸载时统一清掉。 */
+  const motionTimers = new Set();
+  const motionStats = { panelDrops: 0, workspaceSettles: 0 };
   let panelSectionCollapsed = resolvePanelSectionCollapsed(
     readStorage(STORAGE_PANEL_SECTION),
     window.matchMedia?.("(max-width: 720px)")?.matches === true,
@@ -826,6 +879,28 @@ function install(ctx) {
   const savePanelOrder = () => {
     writeStorage(STORAGE_PANEL_ORDER, serializePanelOrder(panelOrder));
   };
+
+  function motionAllowed() {
+    try {
+      return window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches !== true;
+    } catch {
+      return true;
+    }
+  }
+
+  function laterMotion(callback, ms) {
+    const timer = setTimeout(() => {
+      motionTimers.delete(timer);
+      callback();
+    }, ms);
+    motionTimers.add(timer);
+    return timer;
+  }
+
+  function clearMotionTimers() {
+    for (const timer of motionTimers) clearTimeout(timer);
+    motionTimers.clear();
+  }
 
   // ── 侧栏布局 ──────────────────────────────────────────────────────
 
@@ -1807,6 +1882,9 @@ function install(ctx) {
     }
     if (draggingPanelId !== null && !rows.some((entry) => entry.id === draggingPanelId)) {
       endPanelDrag();
+    } else if (panelMotion) {
+      const sourceEntry = panelMotion.entries.get(panelMotion.sourceId);
+      if (!sourceEntry || !sourceEntry.isConnected || !list.contains(sourceEntry)) endPanelDrag();
     }
 
     // 丢弃已卸载面板的置顶记录。
@@ -1881,12 +1959,243 @@ function install(ctx) {
     }
   }
 
+  function clearPanelMotionStyles(list) {
+    const target = list ?? panelListElement();
+    target?.removeAttribute(ATTR.panelSorting);
+    for (const node of document.querySelectorAll(`[${ATTR.panelGhost}]`)) {
+      node.removeAttribute(ATTR.panelGhost);
+    }
+    for (const node of document.querySelectorAll(
+      `[${ATTR.panelDragSource}], [data-dsh-pin-draggable]`,
+    )) {
+      node.removeAttribute(ATTR.panelDragSource);
+      if (!(node instanceof HTMLElement)) continue;
+      node.style.transform = "";
+      node.style.transition = "";
+      node.style.willChange = "";
+    }
+    for (const node of document.querySelectorAll(`[${ATTR.panelLanded}]`)) {
+      node.removeAttribute(ATTR.panelLanded);
+    }
+  }
+
   function endPanelDrag() {
     draggingPanelId = null;
+    panelMotion = null;
     clearPanelDropMarks();
-    for (const node of document.querySelectorAll(`[${ATTR.panelDragSource}]`)) {
-      node.removeAttribute(ATTR.panelDragSource);
+    clearPanelMotionStyles();
+  }
+
+  /** 行宽、行高都从实际 DOM 取；自定义 drag image 用它们保持 1:1。 */
+  function createPanelDragImage(entry) {
+    const width = entry.offsetWidth;
+    const height = entry.offsetHeight;
+    if (!width || !height) return null;
+    const clone = entry.cloneNode(true);
+    clone.removeAttribute(ATTR.panelGhost);
+    clone.removeAttribute(ATTR.panelLanded);
+    clone.removeAttribute("draggable");
+    clone.removeAttribute("id");
+    for (const node of clone.querySelectorAll(
+      `[${ATTR.pin}], [${ATTR.marker}], [${ATTR.tip}]`,
+    )) {
+      node.remove();
     }
+    Object.assign(clone.style, {
+      position: "fixed",
+      left: "-2000px",
+      top: "-2000px",
+      width: `${width}px`,
+      height: `${height}px`,
+      margin: "0",
+      transform: "scale(1.03)",
+      transformOrigin: "center center",
+      borderRadius: "var(--dsw-radius-md, 10px)",
+      background: "var(--dsw-specific-sidebar-fill, #f9fafb)",
+      boxShadow: "0 10px 24px rgba(16, 24, 40, 0.18)",
+      opacity: "0.95",
+      pointerEvents: "none",
+      zIndex: "2147483647",
+      transition: "none",
+      overflow: "hidden",
+    });
+    document.body.appendChild(clone);
+    return { node: clone, width, height };
+  }
+
+  /** 开始 Dock 让位：记录每行自然位置，源行变虚线槽，其余行等 CSS 过渡。 */
+  function startPanelMotion(list, entry, sourceId) {
+    const items = panelDragEntries(list);
+    if (items.length < 2) return null;
+    for (const item of items) {
+      item.entry.style.transition = "";
+      item.entry.style.transform = "";
+      item.entry.removeAttribute(ATTR.panelLanded);
+    }
+    const listRect = list.getBoundingClientRect();
+    const heights = {};
+    const naturalTops = {};
+    for (const item of items) {
+      const rect = item.entry.getBoundingClientRect();
+      heights[item.id] = item.entry.offsetHeight;
+      naturalTops[item.id] = rect.top - listRect.top + list.scrollTop;
+    }
+    const gap = Math.max(
+      0,
+      naturalTops[items[1].id] - naturalTops[items[0].id] - heights[items[0].id],
+    );
+    panelMotion = {
+      list,
+      sourceId,
+      initialOrder: items.map((item) => item.id),
+      visualOrder: items.map((item) => item.id),
+      heights,
+      naturalTops,
+      gap,
+      baseTop: naturalTops[items[0].id],
+      entries: new Map(items.map((item) => [item.id, item.entry])),
+      lastY: 0,
+    };
+    list.setAttribute(ATTR.panelSorting, "");
+    entry.setAttribute(ATTR.panelGhost, sourceId);
+    applyPanelMotion(panelMotion.visualOrder);
+    return panelMotion;
+  }
+
+  /** 按视觉顺序给每行写 translateY；目标坐标用自然位置 + 槽位偏移。 */
+  function applyPanelMotion(order) {
+    const motion = panelMotion;
+    if (!motion) return;
+    const tops = panelSlotTops(order, motion.heights, motion.gap, motion.baseTop);
+    for (const [id, entry] of motion.entries) {
+      const top = tops[id];
+      if (top === undefined) continue;
+      const delta = top - motion.naturalTops[id];
+      entry.style.transform = Math.abs(delta) < 0.5 ? "" : `translateY(${delta.toFixed(2)}px)`;
+    }
+    motion.visualOrder = [...order];
+  }
+
+  /** 指针的列表内容坐标：滚动后仍然能用同一套槽位坐标。 */
+  function panelPointerContentY(list, clientY) {
+    const rect = list.getBoundingClientRect();
+    return clientY - rect.top + list.scrollTop;
+  }
+
+  function updatePanelMotion(clientY) {
+    const motion = panelMotion;
+    if (!motion) return;
+    motion.lastY = clientY;
+    const pointerY = panelPointerContentY(motion.list, clientY);
+    const next = resolvePanelGap({
+      order: motion.visualOrder,
+      heights: motion.heights,
+      gap: motion.gap,
+      base: motion.baseTop,
+      sourceId: motion.sourceId,
+      pointerY,
+    });
+    if (next.order.length > 0 && !sameArray(next.order, motion.visualOrder)) {
+      applyPanelMotion(next.order);
+    }
+  }
+
+  /** 放下时的 FLIP：先记旧矩形，提交 DOM 后从旧位置过渡到新位置。 */
+  function applyPanelFlip(oldRects) {
+    const list = panelListElement();
+    if (!list) return;
+    const entries = panelDragEntries(list);
+    const moving = [];
+    for (const item of entries) {
+      const old = oldRects.get(item.id);
+      if (!old) continue;
+      const rect = item.entry.getBoundingClientRect();
+      const delta = old.top - rect.top;
+      if (Math.abs(delta) < 0.5) continue;
+      item.entry.style.transition = "none";
+      item.entry.style.transform = `translateY(${delta.toFixed(2)}px)`;
+      moving.push(item.entry);
+    }
+    if (moving.length === 0) return;
+    void list.offsetWidth;
+    for (const entry of moving) {
+      entry.style.transition = "transform 260ms cubic-bezier(0.22, 1.18, 0.36, 1)";
+      entry.style.transform = "";
+    }
+    laterMotion(() => {
+      if (panelMotion || draggingPanelId !== null) return;
+      for (const entry of moving) {
+        entry.style.transition = "";
+        entry.style.transform = "";
+        entry.style.willChange = "";
+      }
+    }, 300);
+  }
+
+  /** 松手提交：顺序写盘、DOM 重排、FLIP 收尾、落点行回弹。 */
+  function finishPanelMotionDrop() {
+    const motion = panelMotion;
+    if (!motion) {
+      endPanelDrag();
+      return false;
+    }
+    const nextOrder = [...motion.visualOrder];
+    const changed = !sameArray(nextOrder, motion.initialOrder);
+    const oldRects = new Map();
+    for (const [id, entry] of motion.entries) {
+      oldRects.set(id, entry.getBoundingClientRect());
+      entry.removeAttribute(ATTR.panelGhost);
+      entry.style.transition = "";
+      entry.style.transform = "";
+      entry.style.willChange = "";
+    }
+    motion.list.removeAttribute(ATTR.panelSorting);
+    const landedId = motion.sourceId;
+    const landed = motion.entries.get(landedId) ?? null;
+    draggingPanelId = null;
+    panelMotion = null;
+
+    if (changed) {
+      panelOrder = nextOrder;
+      panelPins = pinnedPrefix(nextOrder, panelPins);
+      savePanelOrder();
+      savePanelPins();
+      syncPanels();
+      if (motionAllowed()) {
+        applyPanelFlip(oldRects);
+        motionStats.panelDrops += 1;
+      }
+    }
+    if (landed && changed && motionAllowed()) {
+      landed.setAttribute(ATTR.panelLanded, "");
+      laterMotion(() => landed.removeAttribute(ATTR.panelLanded), 240);
+    }
+    return true;
+  }
+
+  /** 取消：行用现有 CSS 过渡回到自然位置，源行内容立即恢复，随后清理。 */
+  function cancelPanelMotion() {
+    const motion = panelMotion;
+    if (!motion) {
+      endPanelDrag();
+      return;
+    }
+    const list = motion.list;
+    draggingPanelId = null;
+    panelMotion = null;
+    for (const [, entry] of motion.entries) {
+      entry.removeAttribute(ATTR.panelGhost);
+      entry.style.transform = "";
+    }
+    laterMotion(() => {
+      if (panelMotion || draggingPanelId !== null) return;
+      list.removeAttribute(ATTR.panelSorting);
+      for (const entry of list.querySelectorAll("[data-dsh-pin-draggable]")) {
+        entry.style.transform = "";
+        entry.style.transition = "";
+        entry.style.willChange = "";
+      }
+    }, 300);
   }
 
   /**
@@ -1955,6 +2264,60 @@ function install(ctx) {
     return true;
   }
 
+  /** 记录拖动前每个工作区组的位置，供松手后的 FLIP 使用。 */
+  function recordWorkspaceDragRects() {
+    workspaceDragRects = new Map();
+    if (!motionAllowed()) return;
+    const scroller = document.querySelector("[data-sidebar-scrollport]");
+    const scrollTop = scroller?.scrollTop ?? 0;
+    for (const row of document.querySelectorAll(SELECTOR.workspaceRow)) {
+      const id = workspaceIdFromRowKey(row.getAttribute("data-row-key"));
+      if (id === null) continue;
+      const group = row.closest('[class*="groupSection"]') ?? row;
+      workspaceDragRects.set(id, { top: group.getBoundingClientRect().top + scrollTop });
+    }
+  }
+
+  /**
+   * 工作区松手后的 FLIP：宿主已经按新顺序重排，这里让移动过的 groupSection
+   * 从拖动前的位置滑到新位置。含展开会话的整组一起移动。
+   */
+  function applyWorkspaceSettle(oldRects) {
+    if (!motionAllowed() || !(oldRects instanceof Map) || oldRects.size === 0) return;
+    const scroller = document.querySelector("[data-sidebar-scrollport]");
+    const scrollTop = scroller?.scrollTop ?? 0;
+    const moving = [];
+    for (const row of document.querySelectorAll(SELECTOR.workspaceRow)) {
+      const id = workspaceIdFromRowKey(row.getAttribute("data-row-key"));
+      if (id === null) continue;
+      const old = oldRects.get(id);
+      if (!old) continue;
+      const group = row.closest('[class*="groupSection"]') ?? row;
+      const delta = old.top - (group.getBoundingClientRect().top + scrollTop);
+      if (Math.abs(delta) < 0.5) continue;
+      group.style.transition = "none";
+      group.style.transform = `translateY(${delta.toFixed(2)}px)`;
+      group.setAttribute(ATTR.workspaceSettling, "");
+      moving.push(group);
+    }
+    if (moving.length === 0) return;
+    void document.body.offsetWidth;
+    for (const group of moving) {
+      group.style.transition = "transform 260ms cubic-bezier(0.22, 1.18, 0.36, 1)";
+      group.style.transform = "";
+    }
+    motionStats.workspaceSettles += 1;
+    laterMotion(() => {
+      if (draggingWorkspaceId !== null) return;
+      for (const group of moving) {
+        group.removeAttribute(ATTR.workspaceSettling);
+        group.style.transition = "";
+        group.style.transform = "";
+        group.style.willChange = "";
+      }
+    }, 300);
+  }
+
   /**
    * 宿主 drop 是异步 RPC，dragend 时顺序可能还没落定。等顺序变化（或超时）
    * 后再调和置顶记录，期间继续让自愈静默。
@@ -1965,8 +2328,11 @@ function install(ctx) {
       await new Promise((resolve) => setTimeout(resolve, 60));
       order = workspaceOrder();
     }
+    const oldRects = workspaceDragRects;
+    workspaceDragRects = new Map();
     try {
       reconcileWorkspacePins();
+      applyWorkspaceSettle(oldRects);
     } finally {
       workspaceRestoreSuppressUntil = Date.now() + 500;
       void restorePinnedPrefix();
@@ -2111,6 +2477,7 @@ function install(ctx) {
     if (workspaceId !== null) {
       draggingWorkspaceId = workspaceId;
       workspaceDragStartOrder = workspaceOrder();
+      recordWorkspaceDragRects();
       // 拖动期间与结束后的一小段时间都别纠偏，等宿主把顺序落定。
       workspaceRestoreSuppressUntil = Date.now() + 5000;
       return;
@@ -2128,14 +2495,29 @@ function install(ctx) {
     if (panelId === null) return;
     const entry = pinEntryOf(list, row);
     if (!entry) return;
+    const usesMotion = motionAllowed();
+    const dragImage = usesMotion ? createPanelDragImage(entry) : null;
+    const started = usesMotion ? startPanelMotion(list, entry, panelId) : null;
     draggingPanelId = panelId;
-    entry.setAttribute(ATTR.panelDragSource, panelId);
+    if (!started) {
+      if (dragImage) dragImage.node.remove();
+      entry.setAttribute(ATTR.panelDragSource, panelId);
+    }
     try {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", `dsh-pin-panel:${panelId}`);
+      if (started && dragImage) {
+        // hotspot 放在影像下缘下方 12px：影像浮在指针上方，不遮住空槽。
+        event.dataTransfer.setDragImage(
+          dragImage.node,
+          Math.round(dragImage.width / 2),
+          dragImage.height + 12,
+        );
+      }
     } catch {
       /* 某些环境下 dataTransfer 只读；拖动本身仍可用 */
     }
+    if (dragImage) setTimeout(() => dragImage.node.remove(), 0);
   }
 
   function onDragOver(event) {
@@ -2145,6 +2527,12 @@ function install(ctx) {
     if (!list || !target || !list.contains(target)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    if (panelMotion) {
+      clearPanelDropMarks();
+      scrollPanelList(list, event.clientY);
+      updatePanelMotion(event.clientY);
+      return;
+    }
     clearPanelDropMarks();
     const drop = panelDropAt(list, event.clientY);
     if (drop) drop.entry.setAttribute(ATTR.panelDrop, drop.place);
@@ -2157,12 +2545,19 @@ function install(ctx) {
     const target = event.target instanceof Element ? event.target : null;
     if (!list || !target || !list.contains(target)) return;
     event.preventDefault();
+    if (panelMotion) {
+      finishPanelMotionDrop();
+      return;
+    }
     commitPanelDrop(event.clientY);
     endPanelDrag();
   }
 
   function onDragEnd() {
-    if (draggingPanelId !== null) endPanelDrag();
+    if (draggingPanelId !== null) {
+      if (panelMotion) cancelPanelMotion();
+      else endPanelDrag();
+    }
     if (draggingWorkspaceId !== null) {
       const startOrder = workspaceDragStartOrder;
       draggingWorkspaceId = null;
@@ -2202,6 +2597,10 @@ function install(ctx) {
   let hidePanelTimer = null;
 
   function onPointerOver(event) {
+    if (draggingPanelId !== null) {
+      hidePanelTip();
+      return;
+    }
     const list = panelListElement();
     if (!list || !(event.target instanceof Element)) {
       hidePanelTip();
@@ -2333,6 +2732,8 @@ function install(ctx) {
       document.removeEventListener("dragend", onDragEnd, true);
       document.removeEventListener("keydown", onKeyDown, true);
       endPanelDrag();
+      clearMotionTimers();
+      workspaceDragRects = new Map();
       draggingWorkspaceId = null;
       workspaceDragStartOrder = [];
       workspaceRestoreSuppressUntil = 0;
@@ -2359,6 +2760,12 @@ function install(ctx) {
       for (const node of document.querySelectorAll("[data-dsh-pin-glyph-hidden]")) {
         node.style.removeProperty("display");
         node.removeAttribute("data-dsh-pin-glyph-hidden");
+      }
+      for (const group of document.querySelectorAll(`[${ATTR.workspaceSettling}]`)) {
+        group.removeAttribute(ATTR.workspaceSettling);
+        group.style.transition = "";
+        group.style.transform = "";
+        group.style.willChange = "";
       }
       for (const entry of document.querySelectorAll("[data-dsh-pin-draggable]")) {
         entry.removeAttribute("draggable");
@@ -2414,6 +2821,12 @@ function install(ctx) {
       /** 手动触发一次置顶顺序纠偏（返回结果 promise，测试用）。 */
       reassertPins() {
         return restorePinnedPrefix();
+      },
+      get panelMotionActive() {
+        return panelMotion !== null;
+      },
+      get motionStats() {
+        return { ...motionStats };
       },
       get lastError() {
         return lastError;
