@@ -1,7 +1,7 @@
 {
   "name": "@polunzh/dsh-pin",
-  "version": "1.3.2",
-  "description": "把侧栏整份插件列表移到工作区上方并支持折叠，可在设置里切换成工作区左侧的并排列；同时置顶常用工作区与插件面板，取消时精确还原。Move the whole sidebar plugin list above workspaces with a collapsible header, optionally into a column beside the workspaces, and pin workspaces and plugin panels to the top with exact restore on unpin.",
+  "version": "1.4.0",
+  "description": "Move the whole sidebar plugin list above workspaces with a collapsible header, optionally into a column beside the workspaces; drag plugin and workspace rows to reorder, and pin either to the top. 把侧栏整份插件列表移到工作区上方并支持折叠，可切换成工作区左侧的并排列；插件行和工作区行都能拖动排序，也能一键置顶。",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -40,7 +40,8 @@
     "test:e2e": "node test/e2e/run.mjs",
     "test:pin": "node test/e2e/pin-interaction.mjs",
     "test:panel": "node test/e2e/panel-section.mjs",
-    "test:layout": "node test/e2e/sidebar-layout.mjs"
+    "test:layout": "node test/e2e/sidebar-layout.mjs",
+    "test:order": "node test/e2e/ordering.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -51,6 +52,8 @@
     "dsh",
     "dsh-plugin",
     "plugin",
+    "reorder",
+    "drag",
     "pin",
     "pinned",
     "workspace",

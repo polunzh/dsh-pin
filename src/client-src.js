@@ -19,6 +19,7 @@
 const NS = "dsh-pin";
 const STORAGE_WORKSPACES = "dsh-pin.workspaces.v1";
 const STORAGE_PANELS = "dsh-pin.panels.v1";
+const STORAGE_PANEL_ORDER = "dsh-pin.panel-order.v1";
 const STORAGE_PANEL_SECTION = "dsh-pin.panel-section.v1";
 const STORAGE_PANEL_SECTION_HEIGHT = "dsh-pin.panel-section-height.v1";
 const STORAGE_LAYOUT = "dsh-pin.sidebar-layout.v1";
@@ -61,6 +62,8 @@ const ATTR = {
   panelSectionMoved: "data-dsh-pin-panel-section-moved",
   panelSectionRail: "data-dsh-pin-panel-section-rail",
   panelSectionResizer: "data-dsh-pin-panel-section-resizer",
+  panelDrop: "data-dsh-pin-drop",
+  panelDragSource: "data-dsh-pin-drag-source",
   layout: "data-dsh-pin-panel-layout",
   tip: "data-dsh-pin-tip",
   pluginCol: "--dsh-pin-plugin-col",
@@ -98,6 +101,8 @@ const DICTIONARIES = {
     "toast.unpinnedPanel": "已取消置顶「{title}」",
     "toast.failed": "置顶失败：{message}",
     "toast.missing": "找不到要置顶的对象",
+    "toast.movedUp": "已上移「{title}」",
+    "toast.movedDown": "已下移「{title}」",
     "settings.nav": "侧栏布局",
     "settings.title": "侧栏布局",
     "settings.intro": "插件区在侧栏里的摆法。改完立即生效，只记在这台浏览器。",
@@ -127,6 +132,8 @@ const DICTIONARIES = {
     "toast.unpinnedPanel": "Unpinned \u201c{title}\u201d",
     "toast.failed": "Pin failed: {message}",
     "toast.missing": "The pin target is gone",
+    "toast.movedUp": "Moved \u201c{title}\u201d up",
+    "toast.movedDown": "Moved \u201c{title}\u201d down",
     "settings.nav": "Sidebar layout",
     "settings.title": "Sidebar layout",
     "settings.intro": "Where the plugin list sits. Changes apply at once and stay in this browser.",
@@ -286,6 +293,34 @@ function ensureStyles() {
  */
 nav[class*="panelList"] button[class*="panelUnpin"] {
   display: none !important;
+}
+/*
+ * 拖动排序：源行变淡，目标位置画 2px 插入线。插入线用属性选择器挂在列表的
+ * 直接子元素上（新版是 div.panelEntry，旧版是行本身），不改布局、不挤动其它行。
+ */
+[${ATTR.panelDragSource}] {
+  opacity: 0.45;
+}
+[${ATTR.panelList}] > [${ATTR.panelDrop}] {
+  position: relative;
+}
+[${ATTR.panelList}] > [${ATTR.panelDrop}="before"]::before,
+[${ATTR.panelList}] > [${ATTR.panelDrop}="after"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-state-business-primary, #4d6bfe);
+  z-index: 4;
+  pointer-events: none;
+}
+[${ATTR.panelList}] > [${ATTR.panelDrop}="before"]::before {
+  top: -2px;
+}
+[${ATTR.panelList}] > [${ATTR.panelDrop}="after"]::after {
+  bottom: -2px;
 }
 .dsh-pin-panel-section-header {
   display: flex;
@@ -724,6 +759,20 @@ function install(ctx) {
   let workspaceRecords = parseWorkspaceRecords(readStorage(STORAGE_WORKSPACES));
   /** @type {string[]} */
   let panelPins = parsePanelPins(readStorage(STORAGE_PANELS));
+  /**
+   * 面板完整顺序（`dsh-pin.panel-order.v1`）。第一次加载时没有这个键，
+   * 按「置顶项在前 + 注册顺序」生成，保持升级前的视觉。
+   * @type {string[]}
+   */
+  let panelOrder = parsePanelOrder(readStorage(STORAGE_PANEL_ORDER));
+  let panelOrderLoaded = panelOrder.length > 0;
+  /** 正在拖动的面板 id；null 表示没有面板拖动。 */
+  let draggingPanelId = null;
+  /** 正在拖动的工作区 id；原生 DnD 由宿主处理，这里只做置顶调和。 */
+  let draggingWorkspaceId = null;
+  let workspaceDragStartOrder = [];
+  /** 拖动结束后让置顶自愈静默一小段时间，等宿主顺序落定。 */
+  let workspaceRestoreSuppressUntil = 0;
   let panelSectionCollapsed = resolvePanelSectionCollapsed(
     readStorage(STORAGE_PANEL_SECTION),
     window.matchMedia?.("(max-width: 720px)")?.matches === true,
@@ -758,6 +807,9 @@ function install(ctx) {
   };
   const savePanelPins = () => {
     writeStorage(STORAGE_PANELS, serializePanelPins(panelPins));
+  };
+  const savePanelOrder = () => {
+    writeStorage(STORAGE_PANEL_ORDER, serializePanelOrder(panelOrder));
   };
 
   // ── 侧栏布局 ──────────────────────────────────────────────────────
@@ -1320,6 +1372,8 @@ function install(ctx) {
    */
   async function restorePinnedPrefix() {
     if (pinRestoreRunning || workspaceMoveBusy) return;
+    if (draggingWorkspaceId !== null) return;
+    if (Date.now() < workspaceRestoreSuppressUntil) return;
     if (Date.now() < pinRestoreCooldownUntil) return;
     if (typeof workspacesService.insertBefore !== "function") return;
     const pinnedIds = workspaceRecords.map((record) => record.workspaceId);
@@ -1545,10 +1599,15 @@ function install(ctx) {
       event.stopImmediatePropagation();
       togglePanel(panelId);
     };
+    button.draggable = false;
     button.onpointerdown = (event) => {
       event.stopPropagation();
     };
     button.onmousedown = (event) => {
+      event.stopPropagation();
+    };
+    button.ondragstart = (event) => {
+      event.preventDefault();
       event.stopPropagation();
     };
 
@@ -1570,12 +1629,44 @@ function install(ctx) {
     }
   }
 
+  /** 第一次加载时按升级前的视觉生成顺序：置顶项在前，其余按注册顺序。 */
+  function ensurePanelOrder(liveIds, base) {
+    const liveSet = new Set(liveIds);
+    const hasKnownId = panelOrder.some((id) => liveSet.has(id));
+    if (!panelOrderLoaded || !hasKnownId) {
+      const rest = liveIds.filter((id) => !base.includes(id));
+      panelOrder = normalizePanelOrder(
+        planPanelOrder([...base, ...rest], panelPins),
+        liveIds,
+        base,
+      );
+      panelOrderLoaded = true;
+      savePanelOrder();
+      return;
+    }
+    const normalized = normalizePanelOrder(panelOrder, liveIds, base);
+    if (!sameArray(normalized, panelOrder)) {
+      panelOrder = normalized;
+      savePanelOrder();
+    }
+  }
+
+  /** 面板行本身（或它的 panelEntry）加上 draggable，整行可拖。 */
+  function setPanelEntryDraggable(list, row, draggable) {
+    const entry = pinEntryOf(list, row) ?? row;
+    if (draggable) {
+      if (entry.getAttribute("draggable") !== "true") entry.setAttribute("draggable", "true");
+      entry.setAttribute("data-dsh-pin-draggable", "");
+    } else {
+      if (entry.hasAttribute("draggable")) entry.removeAttribute("draggable");
+      entry.removeAttribute("data-dsh-pin-draggable");
+    }
+  }
+
   function applyPanelOrder(list, rows) {
     const liveIds = rows.map((entry) => entry.id);
     const base = basePanelIds().filter((id) => liveIds.includes(id));
-    const rest = liveIds.filter((id) => !base.includes(id));
-    const desired = planPanelOrder([...base, ...rest], panelPins);
-    if (sameArray(desired, liveIds)) return;
+    ensurePanelOrder(liveIds, base);
 
     // 移动的是面板行的列表直接子元素（新版是 div.panelEntry，旧版就是行本身）；
     // More 启动器同样取它所在的直接子元素作为锚点，插到它前面。
@@ -1585,12 +1676,17 @@ function install(ctx) {
     );
     const anchor = moreRow ? pinEntryOf(list, moreRow) : null;
 
-    for (const id of desired) {
-      const row = byId.get(id);
-      const entry = row ? pinEntryOf(list, row) : null;
-      if (!entry) continue;
-      list.insertBefore(entry, anchor);
+    if (!sameArray(panelOrder, liveIds)) {
+      for (const id of panelOrder) {
+        const row = byId.get(id);
+        const entry = row ? pinEntryOf(list, row) : null;
+        if (!entry) continue;
+        list.insertBefore(entry, anchor);
+      }
     }
+
+    for (const { row } of rows) setPanelEntryDraggable(list, row, true);
+    if (moreRow) setPanelEntryDraggable(list, moreRow, false);
   }
 
   /** 图标列里没有文字，用原生 tooltip 补上名字；切回其它布局时清掉。 */
@@ -1694,6 +1790,9 @@ function install(ctx) {
       for (const button of list.querySelectorAll(`[${ATTR.pin}="panel"]`)) button.remove();
       return;
     }
+    if (draggingPanelId !== null && !rows.some((entry) => entry.id === draggingPanelId)) {
+      endPanelDrag();
+    }
 
     // 丢弃已卸载面板的置顶记录。
     const liveIds = rows.map((entry) => entry.id);
@@ -1733,11 +1832,199 @@ function install(ctx) {
       const row = panelRows(list).find((entry) => entry.id === panelId)?.row;
       return row?.getAttribute("aria-label") ?? "";
     })();
-    panelPins = togglePanelPin(panelPins, panelId);
+    const pinned = panelPins.includes(panelId);
+    if (pinned) {
+      const next = planPanelUnpin({ order: panelOrder, pins: panelPins, id: panelId });
+      panelOrder = next.order;
+      panelPins = next.pins;
+      savePanelOrder();
+    } else {
+      const next = planPanelPin({ order: panelOrder, pins: panelPins, id: panelId });
+      if (next !== null) {
+        panelOrder = next.order;
+        panelPins = next.pins;
+        savePanelOrder();
+      }
+    }
     savePanelPins();
     syncPanels();
-    const pinned = panelPins.includes(panelId);
-    toast(tr(pinned ? "toast.pinnedPanel" : "toast.unpinnedPanel", { title: label }));
+    toast(tr(pinned ? "toast.unpinnedPanel" : "toast.pinnedPanel", { title: label }));
+  }
+
+  // ── 拖动排序 ─────────────────────────────────────────────────────
+
+  /** 面板行 + 它们的列表直接子元素（新版是 panelEntry，旧版是行本身）。 */
+  function panelDragEntries(list) {
+    return panelRows(list)
+      .map(({ row, id }) => ({ id, row, entry: pinEntryOf(list, row) }))
+      .filter((item) => item.entry !== null);
+  }
+
+  function clearPanelDropMarks() {
+    for (const node of document.querySelectorAll(`[${ATTR.panelDrop}]`)) {
+      node.removeAttribute(ATTR.panelDrop);
+    }
+  }
+
+  function endPanelDrag() {
+    draggingPanelId = null;
+    clearPanelDropMarks();
+    for (const node of document.querySelectorAll(`[${ATTR.panelDragSource}]`)) {
+      node.removeAttribute(ATTR.panelDragSource);
+    }
+  }
+
+  /**
+   * 指针落在哪一行：按行中线决定插到前面还是后面；落在列表空白处算最后一行之后。
+   * 拖动中的行本身不参与命中，避免出现「插到自己前面」的假目标。
+   */
+  function panelDropAt(list, clientY) {
+    const entries = panelDragEntries(list).filter((item) => item.id !== draggingPanelId);
+    if (entries.length === 0) return null;
+    for (const item of entries) {
+      const rect = item.entry.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) {
+        return { entry: item.entry, targetId: item.id, place: "before" };
+      }
+    }
+    const last = entries[entries.length - 1];
+    return { entry: last.entry, targetId: last.id, place: "after" };
+  }
+
+  /** 拖到列表上下边缘时自动滚动，长列表也能拖到看不见的位置。 */
+  function scrollPanelList(list, clientY) {
+    const rect = list.getBoundingClientRect();
+    const edge = 24;
+    if (clientY < rect.top + edge) list.scrollTop -= 10;
+    else if (clientY > rect.bottom - edge) list.scrollTop += 10;
+  }
+
+  /** 放下：写顺序、按置顶前缀保留/清除标记，并立即重排。 */
+  function commitPanelDrop(clientY) {
+    const list = panelListElement();
+    const draggedId = draggingPanelId;
+    if (!list || draggedId === null) return;
+    const drop = panelDropAt(list, clientY);
+    if (drop === null) return;
+    const liveIds = panelRows(list).map((entry) => entry.id);
+    const base = basePanelIds().filter((id) => liveIds.includes(id));
+    const order = normalizePanelOrder(panelOrder, liveIds, base);
+    const next = planPanelDrop({ order, draggedId, targetId: drop.targetId, place: drop.place });
+    if (sameArray(next, order)) return;
+    panelOrder = next;
+    panelPins = pinnedPrefix(next, panelPins);
+    savePanelOrder();
+    savePanelPins();
+    syncPanels();
+  }
+
+  function workspaceRowIdFromTarget(target) {
+    const node = target instanceof Element ? target : null;
+    const row = node ? node.closest(SELECTOR.workspaceRow) : null;
+    return row ? workspaceIdFromRowKey(row.getAttribute("data-row-key")) : null;
+  }
+
+  /**
+   * 用户手动拖动工作区后，只保留仍在顺序最前面的连续置顶记录。
+   * 被拖出置顶区的项取消置顶，顺序本身由宿主保存。
+   */
+  function reconcileWorkspacePins() {
+    const order = workspaceOrder();
+    const recordIds = workspaceRecords.map((record) => record.workspaceId);
+    const keptIds = pinnedPrefix(order, recordIds);
+    if (keptIds.length === recordIds.length) return false;
+    const byId = new Map(workspaceRecords.map((record) => [record.workspaceId, record]));
+    workspaceRecords = keptIds.map((id) => byId.get(id)).filter(Boolean);
+    saveWorkspaceRecords();
+    syncWorkspaceRows();
+    return true;
+  }
+
+  /**
+   * 宿主 drop 是异步 RPC，dragend 时顺序可能还没落定。等顺序变化（或超时）
+   * 后再调和置顶记录，期间继续让自愈静默。
+   */
+  async function settleWorkspaceDrag(startOrder) {
+    let order = workspaceOrder();
+    for (let step = 0; step < 30 && sameArray(order, startOrder); step += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      order = workspaceOrder();
+    }
+    try {
+      reconcileWorkspacePins();
+    } finally {
+      workspaceRestoreSuppressUntil = Date.now() + 500;
+      void restorePinnedPrefix();
+    }
+  }
+
+  function focusPanelRow(panelId) {
+    const list = panelListElement();
+    if (!list) return;
+    const row = panelRows(list).find((entry) => entry.id === panelId)?.row;
+    if (row && typeof row.focus === "function") row.focus({ preventScroll: true });
+  }
+
+  function focusWorkspaceRow(workspaceId) {
+    const row = document.querySelector(`[data-row-key="workspace:${CSS.escape(workspaceId)}"]`);
+    if (row && typeof row.focus === "function") row.focus({ preventScroll: true });
+  }
+
+  function panelLabel(panelId) {
+    const list = panelListElement();
+    if (!list) return "";
+    const row = panelRows(list).find((entry) => entry.id === panelId)?.row;
+    return row?.getAttribute("aria-label") ?? "";
+  }
+
+  /** 键盘上移/下移面板：与拖动共用顺序与置顶前缀规则。 */
+  function movePanelByKeyboard(panelId, delta) {
+    if (draggingPanelId !== null) return false;
+    const list = panelListElement();
+    if (!list) return false;
+    const liveIds = panelRows(list).map((entry) => entry.id);
+    const base = basePanelIds().filter((id) => liveIds.includes(id));
+    const order = normalizePanelOrder(panelOrder, liveIds, base);
+    const next = movePanelByStep(order, panelId, delta);
+    if (next === null) return false;
+    panelOrder = next;
+    panelPins = pinnedPrefix(next, panelPins);
+    savePanelOrder();
+    savePanelPins();
+    syncPanels();
+    focusPanelRow(panelId);
+    toast(tr(delta < 0 ? "toast.movedUp" : "toast.movedDown", { title: panelLabel(panelId) }));
+    return true;
+  }
+
+  /** 键盘上移/下移工作区：一次 insertBefore，随后同样调和置顶记录。 */
+  async function moveWorkspaceByKeyboard(workspaceId, delta) {
+    if (workspaceMoveBusy || draggingWorkspaceId !== null) return false;
+    if (typeof workspacesService.insertBefore !== "function") return false;
+    const order = workspaceOrder();
+    const index = order.indexOf(workspaceId);
+    const nextIndex = index + delta;
+    if (index === -1 || nextIndex < 0 || nextIndex >= order.length) return false;
+    const beforeId = delta < 0 ? order[index - 1] : order[index + 2];
+    const title = workspaceTitles().get(workspaceId) || workspaceId;
+    workspaceMoveBusy = true;
+    workspaceRestoreSuppressUntil = Date.now() + 5000;
+    try {
+      await workspacesService.insertBefore(workspaceId, beforeId);
+      reconcileWorkspacePins();
+      syncWorkspaceRows();
+      focusWorkspaceRow(workspaceId);
+      toast(tr(delta < 0 ? "toast.movedUp" : "toast.movedDown", { title }));
+      return true;
+    } catch (error) {
+      lastError = String((error && error.message) || error);
+      toast(tr("toast.failed", { message: lastError }), "error");
+      return false;
+    } finally {
+      workspaceMoveBusy = false;
+      workspaceRestoreSuppressUntil = Date.now() + 250;
+      void restorePinnedPrefix();
+    }
   }
 
   // ── DOM 事件与观察 ───────────────────────────────────────────────
@@ -1795,6 +2082,106 @@ function install(ctx) {
     if (!button) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
+  }
+
+  function onDragStart(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    // 图钉与行内按钮不启动拖动（原生拖拽从按钮上开始也不该带走整行）。
+    if (target.closest(`[${ATTR.pin}], [${ATTR.marker}]`)) {
+      event.preventDefault();
+      return;
+    }
+    const workspaceId = workspaceRowIdFromTarget(target);
+    if (workspaceId !== null) {
+      draggingWorkspaceId = workspaceId;
+      workspaceDragStartOrder = workspaceOrder();
+      // 拖动期间与结束后的一小段时间都别纠偏，等宿主把顺序落定。
+      workspaceRestoreSuppressUntil = Date.now() + 5000;
+      return;
+    }
+    // 原生 DnD 的 dragstart 触发在 draggable 元素上：新版是 panelEntry，
+    // 而不是里面的 button.panelRow。两种形态都认。
+    const entryHost = target.closest('[class*="panelEntry"]');
+    const row =
+      target.closest(SELECTOR.panelRow) ??
+      (entryHost ? entryHost.querySelector(SELECTOR.panelRow) : null);
+    if (!row || row.hasAttribute("aria-haspopup")) return;
+    const list = panelListElement();
+    if (!list || !list.contains(row)) return;
+    const panelId = readPanelId(row);
+    if (panelId === null) return;
+    const entry = pinEntryOf(list, row);
+    if (!entry) return;
+    draggingPanelId = panelId;
+    entry.setAttribute(ATTR.panelDragSource, panelId);
+    try {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", `dsh-pin-panel:${panelId}`);
+    } catch {
+      /* 某些环境下 dataTransfer 只读；拖动本身仍可用 */
+    }
+  }
+
+  function onDragOver(event) {
+    if (draggingPanelId === null) return;
+    const list = panelListElement();
+    const target = event.target instanceof Element ? event.target : null;
+    if (!list || !target || !list.contains(target)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    clearPanelDropMarks();
+    const drop = panelDropAt(list, event.clientY);
+    if (drop) drop.entry.setAttribute(ATTR.panelDrop, drop.place);
+    scrollPanelList(list, event.clientY);
+  }
+
+  function onDrop(event) {
+    if (draggingPanelId === null) return;
+    const list = panelListElement();
+    const target = event.target instanceof Element ? event.target : null;
+    if (!list || !target || !list.contains(target)) return;
+    event.preventDefault();
+    commitPanelDrop(event.clientY);
+    endPanelDrag();
+  }
+
+  function onDragEnd() {
+    if (draggingPanelId !== null) endPanelDrag();
+    if (draggingWorkspaceId !== null) {
+      const startOrder = workspaceDragStartOrder;
+      draggingWorkspaceId = null;
+      workspaceDragStartOrder = [];
+      // 拖了很久才松手时，dragstart 设的抑制窗口可能已经过期；补一段时间，
+      // 避免拖拽刚放下、宿主顺序还没落定就被置顶自愈拉回去。
+      workspaceRestoreSuppressUntil = Date.now() + 5000;
+      void settleWorkspaceDrag(startOrder);
+    }
+  }
+
+  function onKeyDown(event) {
+    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const delta = event.key === "ArrowUp" ? -1 : 1;
+    const panelRow = target.closest(SELECTOR.panelRow);
+    if (panelRow) {
+      const list = panelListElement();
+      if (!list || !list.contains(panelRow) || panelRow.hasAttribute("aria-haspopup")) return;
+      const panelId = readPanelId(panelRow);
+      if (panelId === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      movePanelByKeyboard(panelId, delta);
+      return;
+    }
+    const workspaceId = workspaceRowIdFromTarget(target);
+    if (workspaceId !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      void moveWorkspaceByKeyboard(workspaceId, delta);
+    }
   }
 
   let hidePanelTimer = null;
@@ -1884,6 +2271,11 @@ function install(ctx) {
     document.addEventListener("pointerover", onPointerOver);
     document.addEventListener("pointerout", onPointerOut);
     document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("dragstart", onDragStart, true);
+    document.addEventListener("dragover", onDragOver, true);
+    document.addEventListener("drop", onDrop, true);
+    document.addEventListener("dragend", onDragEnd, true);
+    document.addEventListener("keydown", onKeyDown, true);
     observer.observe(document.body, { childList: true, subtree: true });
     schedule();
 
@@ -1920,6 +2312,15 @@ function install(ctx) {
       document.removeEventListener("pointerover", onPointerOver);
       document.removeEventListener("pointerout", onPointerOut);
       document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("dragstart", onDragStart, true);
+      document.removeEventListener("dragover", onDragOver, true);
+      document.removeEventListener("drop", onDrop, true);
+      document.removeEventListener("dragend", onDragEnd, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      endPanelDrag();
+      draggingWorkspaceId = null;
+      workspaceDragStartOrder = [];
+      workspaceRestoreSuppressUntil = 0;
       window.removeEventListener("resize", onResize);
       document.removeEventListener("scroll", hidePanelTip, true);
       hidePanelTip();
@@ -1943,6 +2344,10 @@ function install(ctx) {
       for (const node of document.querySelectorAll("[data-dsh-pin-glyph-hidden]")) {
         node.style.removeProperty("display");
         node.removeAttribute("data-dsh-pin-glyph-hidden");
+      }
+      for (const entry of document.querySelectorAll("[data-dsh-pin-draggable]")) {
+        entry.removeAttribute("draggable");
+        entry.removeAttribute("data-dsh-pin-draggable");
       }
       for (const list of document.querySelectorAll(`[${ATTR.panelList}]`)) {
         list.removeAttribute(ATTR.panelList);
@@ -1968,6 +2373,9 @@ function install(ctx) {
       },
       get panelPins() {
         return panelPins;
+      },
+      get panelOrder() {
+        return panelOrder;
       },
       get panelSectionCollapsed() {
         return panelSectionCollapsed;

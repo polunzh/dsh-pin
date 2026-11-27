@@ -4,10 +4,17 @@ import { test } from "node:test";
 import {
   clampPanelSectionHeight,
   findWorkspaceRecord,
+  movePanelByStep,
+  normalizePanelOrder,
   orderWithPinnedFirst,
+  parsePanelOrder,
   parsePanelPins,
   parseWorkspaceRecords,
+  planPanelDrop,
   planPanelOrder,
+  planPanelPin,
+  planPanelUnpin,
+  pinnedPrefix,
   planPinRestore,
   planPinWorkspace,
   planUnpinWorkspace,
@@ -16,6 +23,7 @@ import {
   removeWorkspaceRecord,
   resolvePanelSectionCollapsed,
   resolveSidebarLayout,
+  serializePanelOrder,
   serializePanelPins,
   serializeWorkspaceRecords,
   togglePanelPin,
@@ -309,4 +317,80 @@ test("pluginColumnWidth matches the two columns modes", () => {
   assert.equal(pluginColumnWidth("columns-labels"), 160);
   assert.equal(pluginColumnWidth("stacked"), 0);
   assert.equal(pluginColumnWidth(undefined), 0);
+});
+
+test("pinnedPrefix keeps only the contiguous pinned head", () => {
+  assert.deepEqual(pinnedPrefix(["a", "b", "c"], ["a", "b"]), ["a", "b"]);
+  assert.deepEqual(pinnedPrefix(["a", "b", "c"], ["b", "c"]), []);
+  assert.deepEqual(pinnedPrefix(["a", "b", "c"], ["a", "c"]), ["a"]);
+  assert.deepEqual(pinnedPrefix([], ["a"]), []);
+  assert.deepEqual(pinnedPrefix(["a"], []), []);
+});
+
+test("parsePanelOrder and serializePanelOrder round-trip clean data", () => {
+  assert.deepEqual(parsePanelOrder('["a","b","a","",null,"c"]'), ["a", "b", "c"]);
+  assert.deepEqual(parsePanelOrder("{"), []);
+  assert.deepEqual(parsePanelOrder(null), []);
+  assert.equal(serializePanelOrder(["a", "b"]), '["a","b"]');
+  assert.equal(serializePanelOrder("nope"), "[]");
+});
+
+test("normalizePanelOrder keeps saved order, appends new panels, drops stale ids", () => {
+  assert.deepEqual(
+    normalizePanelOrder(["b", "a", "gone"], ["a", "b", "c"], ["a", "b", "c"]),
+    ["b", "a", "c"],
+  );
+  assert.deepEqual(normalizePanelOrder([], ["b", "a"], ["a", "b"]), ["a", "b"]);
+  assert.deepEqual(normalizePanelOrder(["x"], ["x", "y"], []), ["x", "y"]);
+});
+
+test("planPanelDrop moves one panel before or after a target", () => {
+  const order = ["a", "b", "c", "d"];
+  assert.deepEqual(planPanelDrop({ order, draggedId: "d", targetId: "b", place: "before" }), [
+    "a",
+    "d",
+    "b",
+    "c",
+  ]);
+  assert.deepEqual(planPanelDrop({ order, draggedId: "a", targetId: "b", place: "after" }), [
+    "b",
+    "a",
+    "c",
+    "d",
+  ]);
+  assert.deepEqual(planPanelDrop({ order, draggedId: "a", targetId: "a", place: "before" }), order);
+  assert.deepEqual(planPanelDrop({ order, draggedId: "z", targetId: "a", place: "before" }), order);
+});
+
+test("movePanelByStep swaps one slot and refuses at the edges", () => {
+  assert.deepEqual(movePanelByStep(["a", "b", "c"], "b", -1), ["b", "a", "c"]);
+  assert.deepEqual(movePanelByStep(["a", "b", "c"], "b", 1), ["a", "c", "b"]);
+  assert.equal(movePanelByStep(["a", "b"], "a", -1), null);
+  assert.equal(movePanelByStep(["a", "b"], "b", 1), null);
+  assert.equal(movePanelByStep(["a"], "z", 1), null);
+});
+
+test("planPanelPin moves a panel to the front and pins it", () => {
+  assert.deepEqual(
+    planPanelPin({ order: ["a", "b", "c"], pins: ["b"], id: "c" }),
+    { order: ["c", "a", "b"], pins: ["c", "b"] },
+  );
+  assert.equal(planPanelPin({ order: [], pins: [], id: "" }), null);
+});
+
+test("planPanelUnpin clears the mark and leaves the item after the remaining pinned head", () => {
+  assert.deepEqual(
+    planPanelUnpin({ order: ["a", "b", "c", "d"], pins: ["a", "b", "c"], id: "b" }),
+    { order: ["a", "c", "b", "d"], pins: ["a", "c"] },
+  );
+  // 唯一的置顶项：清掉标记，位置不变。
+  assert.deepEqual(planPanelUnpin({ order: ["a", "b"], pins: ["a"], id: "a" }), {
+    order: ["a", "b"],
+    pins: [],
+  });
+  // 不在置顶集合里：只返回清理后的集合。
+  assert.deepEqual(planPanelUnpin({ order: ["a", "b"], pins: ["a"], id: "b" }), {
+    order: ["a", "b"],
+    pins: ["a"],
+  });
 });

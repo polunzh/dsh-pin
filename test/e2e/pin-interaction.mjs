@@ -17,6 +17,18 @@
 
 import { CDP, DEFAULTS } from './cdp.mjs';
 
+/** 匿名 profile 首次进入会弹「Get started」模态框，挡住鼠标命中；用 Esc 关掉。 */
+async function dismissOnboarding() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const open = await cdp.evaluate(`!!document.querySelector('[role="dialog"]')`).catch(() => false);
+    if (!open) return true;
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await cdp.wait(400);
+  }
+  return false;
+}
+
 const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok: !!ok, detail });
@@ -42,7 +54,10 @@ const PANEL_IDS = `(() => {
     return null;
   };
   const nav = document.querySelector('nav[class*="panelList"]');
-  const rows = [...nav.querySelectorAll(':scope > button[class*="panelRow"]')].filter((b) => !b.hasAttribute('aria-haspopup'));
+  // rc.5 起面板行被包进 div.panelEntry；按「列表直接子元素 → 行按钮」取，兼容两版结构。
+  const rows = [...nav.children]
+    .map((entry) => entry.matches('button[class*="panelRow"]') ? entry : entry.querySelector('button[class*="panelRow"]'))
+    .filter((row) => !!row && !row.hasAttribute('aria-haspopup'));
   return rows.map((row) => { const r = row.getBoundingClientRect(); return { id: readId(row), label: row.getAttribute('aria-label'), rect: { x: r.x, y: r.y, w: r.width, h: r.height } }; });
 })()`;
 
@@ -60,6 +75,7 @@ try {
   await cdp.setViewport(1600, 1000);
   await cdp.waitFor(READY, { timeoutMs: 25000 });
   await settle(800);
+  await dismissOnboarding();
 
   /* ── 0. 干净起点：清掉历史置顶 ───────────────────────────────── */
   await cdp.evaluate(`(() => {

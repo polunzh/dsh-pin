@@ -475,3 +475,44 @@ node test/e2e/sidebar-layout.mjs
 ```
 
 21 项断言：设置分区三项与选中态、两种并排的列宽与行样式、切回堆叠复原、刷新保持、rail 不叠加并排、收尾恢复默认。
+
+## 15. 拖动排序（2026-11-27，DSH 0.2.2-rc.5 实测）
+
+> 面板顺序不再只由置顶决定：新增完整顺序 `dsh-pin.panel-order.v1`；工作区顺序仍由宿主保存，
+> 插件只在拖动结束后调和置顶记录。设计见 `DESIGN-ORDERING.md`，E2E 见 `test/e2e/ordering.mjs`。
+
+### 15.1 面板
+
+| 项 | 契约 |
+|---|---|
+| 可拖元素 | `nav[data-dsh-pin-list]` 的每个面板直接子元素（新版 `div.panelEntry`，旧版行本身）加 `draggable="true"` 与 `data-dsh-pin-draggable`；More 启动器不加 |
+| dragstart | 原生 DnD 在 draggable 元素上触发（不是里面的 `button.panelRow`）；插件同时接受行按钮与 `panelEntry` 两种 target |
+| 拖动中源行 | `data-dsh-pin-drag-source="<panelId>"`；CSS 透明度 0.45 |
+| 目标插入线 | 目标 direct child 上 `data-dsh-pin-drop="before|after"`；2px `--dsw-alias-state-business-primary`，左右各内缩 8px，`::before/::after` 绘制 |
+| 放下 | 按指针 `clientY` 与目标行中线判断前后；顺序写 `dsh-pin.panel-order.v1`，`dsh-pin.panels.v1` 裁成「从第 1 位起连续的置顶 id」 |
+| 新面板 | 不在顺序里的 id 按注册顺序追加到末尾；卸载的 id 从顺序与置顶集合剔除 |
+| 首次迁移 | 没有顺序键（或全是未知 id）时，按 `planPanelOrder(注册顺序, 置顶)` 生成并写盘 |
+| 取消置顶 | 面板落到剩余置顶项之后；唯一置顶项取消时位置不变 |
+| 键盘 | 聚焦 `button.panelRow` 后 `Alt+↑/↓` 单步移动，重排后重新聚焦原行，toast 播报 |
+| 清理 | 卸载时移除 `draggable`/`data-dsh-pin-draggable`/`data-dsh-pin-drop`/`data-dsh-pin-drag-source` 与全部 DnD/keydown 监听 |
+
+- 拖动事件挂在 document capture（`dragstart` / `dragover` / `drop` / `dragend`）；`dragover` 只 `preventDefault()` 不 `stopPropagation()`，否则浏览器会把 drop 目标判成 document。
+- 自动滚动：指针进入列表上下 24px 时按 10px 步进调整 `list.scrollTop`。
+- 并排图标列、并排文字列、56px rail 都在同一个列表上，拖动逻辑共用；rail 下工作区行本来就不渲染。
+- 图钉按钮 `draggable="false"`，并在 dragstart 阶段阻止，避免拖图钉变成拖整行。
+
+### 15.2 工作区
+
+| 项 | 契约 |
+|---|---|
+| 拖动检测 | document capture `dragstart`，target 命中 `[data-row-key^="workspace:"]` 时记录 id 与起始顺序；不阻止宿主自己的 DnD |
+| 拖动期间 | `restorePinnedPrefix()` 直接返回；`workspaceRestoreSuppressUntil` 覆盖拖动全程 + 松手后 5s |
+| dragend | 等宿主顺序变化（最多约 1.8s）后调和：置顶记录只保留 `pinnedPrefix(order, recordIds)`，其余删除并刷新行 |
+| 不回弹 | 拖动把置顶项放到非置顶项之后时，该记录在调和阶段被删除，宿主顺序保持不变 |
+| 取消置顶 | 仍按 `restoreBeforeId` 插回；锚点消失则追加到末尾 |
+| 键盘 | 聚焦工作区行后 `Alt+↑/↓` 发一次 `workspaces.insertBefore`，随后同样调和置顶记录并保持焦点 |
+
+### 15.3 可测钩子
+
+`window.__dshPin` 新增 `panelOrder`（当前完整顺序，只读 getter）。E2E 通过
+`dsh-pin.panel-order.v1` / `dsh-pin.panels.v1` / `dsh-pin.workspaces.v1` 与 DOM 顺序交叉验证。

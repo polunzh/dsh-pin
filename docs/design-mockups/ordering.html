@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>dsh-pin — 拖动调整插件与工作区顺序</title>
+<style>
+  :root{
+    --bg:#f9fafb; --card:#fff; --ink:#0f1115; --muted:#838587;
+    --hover:#eceef1; --line:#e8e9eb; --line-strong:#dadbdc; --blue:#4a7de8;
+    --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 36px 48px;background:#f1f2f4;color:#1b1d20;font-family:var(--font);
+       -webkit-font-smoothing:antialiased}
+  h1{font-size:19px;font-weight:600;margin:0 0 6px;letter-spacing:-.2px}
+  .lede{font-size:13px;line-height:1.7;color:#5b6066;margin:0 0 18px;max-width:1180px}
+  .lede b{color:#1b1d20;font-weight:600}
+  .legend{display:flex;gap:24px;font-size:12px;color:#5b6066;flex-wrap:wrap;margin:0 0 24px}
+  .legend span{display:inline-flex;align-items:center;gap:7px}
+  .swatch{width:10px;height:10px;border-radius:3px;background:#dfe3e8}
+  .swatch.line{width:18px;height:2px;border-radius:1px;background:var(--blue)}
+  .swatch.dim{background:#c9cdd2;border-radius:50%}
+  .swatch.pin{width:9px;height:9px;border-radius:50%;background:var(--blue)}
+
+  .row{display:flex;gap:34px;align-items:flex-start;flex-wrap:wrap}
+  .case{display:flex;flex-direction:column;gap:10px;flex:none}
+  .cap{font-size:12.5px;line-height:1.65;color:#4a4f55;width:300px;min-height:104px}
+  .cap strong{font-size:13px;color:#111;display:block;margin:2px 0 4px}
+  .cap .tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:4px;
+            background:#e4e7ea;color:#444a51;font-weight:600}
+  .cap .tag.ok{background:#e2f1e6;color:#24663a}
+  .cap .tag.warn{background:#fbe6e4;color:#8c3527}
+  .cap b{color:#1b1d20;font-weight:600}
+  .num{font-variant-numeric:tabular-nums}
+
+  .frame{border-radius:12px;background:#e2e4e6;padding:1px;
+         box-shadow:0 1px 2px rgba(16,24,40,.06),0 10px 28px -14px rgba(16,24,40,.22)}
+  .side{display:flex;flex-direction:column;height:700px;background:var(--bg);border-radius:11px;
+        overflow:hidden;font-size:14px;color:var(--ink);position:relative}
+  .side.short{height:560px}
+  .brand{display:flex;align-items:center;gap:6px;height:46px;padding:0 9px;flex:none}
+  .brand .word{font-size:15.5px;font-weight:600;letter-spacing:-.2px}
+  .brand .bmark{font-size:9px;font-weight:700;letter-spacing:.3px;border:1.2px solid #1b1d20;
+                border-radius:3px;padding:1px 3px;line-height:1.1;transform:translateY(-1px)}
+  .brand .grow{flex:1}
+  .iconbtn{width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
+           border-radius:6px;color:#6b7075;flex:none}
+  .newbtn{margin:2px 9px 8px;height:32px;border:1px solid var(--line-strong);background:var(--card);
+          border-radius:9px;display:flex;align-items:center;justify-content:center;gap:6px;
+          font-size:13.5px;color:#1b1d20;flex:none}
+  .body{flex:1;min-height:0;display:grid;align-content:start;position:relative}
+  .body.stacked{grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
+  .sec-head{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;color:#5d6268;
+            font-size:12px;flex:none}
+  .sec-head .count{color:#9aa0a6}
+  .sec-head .grow{flex:1}
+  .nav{display:flex;flex-direction:column;gap:2px;max-height:306px;overflow-y:auto;scrollbar-width:none}
+  .nav::-webkit-scrollbar{display:none}
+  .resizer{height:11px;margin:2px 9px 4px;display:flex;align-items:center;justify-content:center}
+  .resizer i{display:block;width:26px;height:2px;background:#d6d8da;border-radius:1px}
+  .ws-head{display:flex;align-items:center;gap:6px;height:32px;padding:0 9px;color:#8b9096;
+           font-size:12px;white-space:nowrap;overflow:hidden;flex:none}
+  .ws-head .tools{display:flex;gap:9px;margin-left:auto;color:#8b9096;flex:none}
+  .ws-list{display:flex;flex-direction:column;gap:2px}
+
+  .prow,.wrow{position:relative;display:flex;align-items:center;gap:6px;min-height:32px;padding:5px 9px;
+              border-radius:8px;color:var(--ink);background:transparent}
+  .wrow{min-height:34px}
+  .prow .lab,.wrow .lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+                        font-size:14px;flex:1}
+  .prow .ico,.wrow .ico{display:inline-flex;color:#6b7075;flex:none}
+  .prow.hov,.wrow.hov{background:var(--hover)}
+  .prow.src,.wrow.src{opacity:.45}
+  .prow .pin,.wrow .pin{position:absolute;right:3px;top:50%;transform:translateY(-50%);
+                        display:flex;align-items:center;justify-content:center;width:20px;height:20px;
+                        color:#8b9096;border-radius:6px}
+  .prow .pin.on,.wrow .pin.on{color:var(--blue)}
+  .wrow .acts{display:flex;gap:13px;flex:none;padding-left:6px;color:#8b9096}
+  .more-row{margin-top:2px}
+
+  /* 插入线：2px 强调色，左右各内缩 8px */
+  .drop-before::before,.drop-after::after{content:"";position:absolute;left:8px;right:8px;height:2px;
+    border-radius:1px;background:var(--blue);z-index:4;pointer-events:none}
+  .drop-before::before{top:-2px}
+  .drop-after::after{bottom:-2px}
+  .wrow.drop-before::before,.wrow.drop-after::after{left:10px;right:10px}
+
+  .divider-line{margin:6px auto;height:1px;width:24px;background:#d9dbdd}
+  .body.split{grid-template-columns:var(--pcol) 9px minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+              padding:8px 0 0;min-height:0;align-content:stretch;overflow:hidden}
+  .col-plugin{display:flex;flex-direction:column;min-height:0;min-width:0;padding-left:9px}
+  .col-ws{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .split .nav{max-height:none;overflow:visible}
+  .divider-v{display:flex;justify-content:center;position:relative}
+  .divider-v i{width:1px;height:100%;background:var(--line)}
+
+  /* rail 56px */
+  .side.rail{width:56px;height:520px;padding:14px 0 10px;align-items:center;gap:12px}
+  .frame.railframe{width:58px}
+  .side.rail .brand{padding:0;height:24px;justify-content:center}
+  .rail-list{display:flex;flex-direction:column;gap:12px;align-items:center;margin-top:6px}
+  .rail-item{width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;
+             color:#6b7075;position:relative}
+  .rail-item.sel{background:var(--hover);color:#1b1d20}
+  .rail-item.src{opacity:.4}
+  .rail-item.drop-before::before{left:2px;right:2px}
+  .rail-spacer{flex:1}
+
+  /* 规则说明 */
+  .rules{display:flex;gap:18px;margin-top:34px;flex-wrap:wrap}
+  .rule{background:#fff;border:1px solid #e5e7e9;border-radius:12px;padding:14px 16px;width:380px}
+  .rule h3{font-size:13px;margin:0 0 3px;font-weight:600}
+  .rule p{font-size:12px;line-height:1.65;color:#5f646a;margin:0 0 12px}
+  .mini{display:flex;flex-direction:column;gap:3px}
+  .mini .m-row{display:flex;align-items:center;gap:6px;height:24px;padding:0 7px;border-radius:5px;
+               background:#f4f5f7;font-size:11.5px;color:#3f444a;position:relative}
+  .mini .m-row.pinned{background:#eef3ff}
+  .mini .m-pin{width:9px;height:9px;border-radius:50%;background:var(--blue);margin-left:auto}
+  .mini .m-gap{height:2px;background:var(--blue);border-radius:1px;margin:1px 6px}
+  .mini-label{font-size:10.5px;color:#8a8f95;margin:8px 1px 3px;letter-spacing:.02em}
+
+  .note{margin-top:26px;max-width:1240px;font-size:12.5px;line-height:1.8;color:#565b61;
+        background:#fff;border:1px solid #e5e7e9;border-radius:10px;padding:14px 16px}
+  .note b{color:#1b1d20}
+  .note ul{margin:6px 0 0;padding-left:18px}
+  .note li{margin:2px 0}
+</style>
+</head>
+<body>
+<h1>拖动整行，调整插件与工作区的顺序</h1>
+<p class="lede">插件行和工作区行都可以直接拖到任意位置，<b>放下就是新顺序</b>，刷新和重启后保持。置顶变小：
+点一下移到最上面并打标；拖离顶部就取消，不再被拉回去。下面 1:1 按 DSH 0.2.2-rc.5 侧栏的行高、字号和
+图钉画，文案就是侧栏里的真实名称。</p>
+<div class="legend">
+  <span><i class="swatch dim"></i>拖动中的源行（45% 透明）</span>
+  <span><i class="swatch line"></i>插入线：2px，左右内缩 8px</span>
+  <span><i class="swatch pin"></i>置顶标记</span>
+  <span><i class="swatch"></i>没有新增把手或按钮，整行可拖</span>
+</div>
+
+<div class="row" id="cases"></div>
+
+<div class="rules" id="rules"></div>
+
+<div class="note">
+  <b>边界</b>
+  <ul>
+    <li>面板顺序按浏览器存在 <code>dsh-pin.panel-order.v1</code>；工作区顺序仍由宿主保存，所有客户端一致。新注册的面板追加到末尾。</li>
+    <li>「更多」不是面板，永远排在最后，不能拖到它后面。</li>
+    <li>触屏不参与：宿主原生工作区拖拽本来就不支持触屏，插件保持一致。</li>
+    <li>键盘：聚焦行后 <code>Alt+↑</code> / <code>Alt+↓</code>，与拖动做同一件事，并用 toast 播报。</li>
+  </ul>
+</div>
+
+<script>
+const ICON = {
+  whale: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 14c1.6 0 2.4-1.2 3.6-1.2 1.4 0 1.7 2.3 3.4 2.3 1.6 0 2.3-1.7 3.9-1.7 1.5 0 2 2.2 3.6 2.2 1.3 0 2.1-1 3.5-1" stroke="#1b1d20" stroke-width="1.6" stroke-linecap="round"/><circle cx="7.3" cy="7.6" r=".95" fill="#1b1d20"/></svg>',
+  collapse: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.4" y="3" width="11.2" height="10" rx="2" stroke="currentColor" stroke-width="1.3"/><path d="M6.3 3v10" stroke="currentColor" stroke-width="1.3"/></svg>',
+  plus: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3"/><path d="M8 5.4v5.2M5.4 8h5.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  chevron: '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  plugin: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 2.2l1.7 3.6 3.9.5-2.9 2.7.8 3.9L8 11l-3.5 1.9.8-3.9L2.4 6.3l3.9-.5L8 2.2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  clock: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="5.8" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.9V8l2.2 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  grid: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.6" y="2.6" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="9.2" y="2.6" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="2.6" y="9.2" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/><rect x="9.2" y="9.2" width="4.2" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.3"/></svg>',
+  chart: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 12.6h10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4.6 10.2V7.4M7.9 10.2V4.4M11.2 10.2V6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  note: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3.2 4.1c0-.7.5-1.2 1.2-1.2h7.2c.7 0 1.2.5 1.2 1.2v4.4l-3.3 3.4H4.4c-.7 0-1.2-.5-1.2-1.2V4.1z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M9.5 12.1V8.9h3.3" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/></svg>',
+  brain: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M6.1 3.2c-1.4 0-2.4 1-2.4 2.3 0 .5.1.9.3 1.3-.6.4-.9 1-.9 1.7 0 1.2.9 2 2 2.2.2 1 1.1 1.7 2.2 1.7 1.3 0 2.3-1 2.3-2.3V5.5c0-1.3-1-2.3-2.3-2.3-.5 0-.9.1-1.2.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><path d="M9.9 3.2c1.4 0 2.4 1 2.4 2.3 0 .5-.1.9-.3 1.3.6.4.9 1 .9 1.7 0 1.2-.9 2-2 2.2-.2 1-1.1 1.7-2.2 1.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  mail: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="2.2" y="3.8" width="11.6" height="8.4" rx="1.6" stroke="currentColor" stroke-width="1.25"/><path d="M2.7 4.6L8 8.7l5.3-4.1" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pinIcon: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M9.8 1.9l4.3 4.3-1.6.7-1.1 2.6-2 2-3.1-3.1 2-2 2.6-1.1.7-1.6-.9-.9zM6.1 9.9L2.4 13.6" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+  pinFill: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M9.9 1.6l4.5 4.5-1.5.6-1.2 2.8-2.1 2.1-1.5-1.5-3 3a1 1 0 01-1.4-1.4l3-3-1.5-1.5 2.1-2.1 2.8-1.2.6-1.5z" fill="currentColor"/></svg>',
+  folder: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.3 5.2c0-.8.6-1.4 1.4-1.4h2.2l1.2 1.4h4.2c.8 0 1.4.6 1.4 1.4v3.9c0 .8-.6 1.4-1.4 1.4H3.7c-.8 0-1.4-.6-1.4-1.4V5.2z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="7.2" cy="7.2" r="4.2" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 10.4l2.6 2.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  sliders: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.6 5.2h10.8M2.6 10.8h10.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="6.2" cy="5.2" r="1.6" fill="#f9fafb" stroke="currentColor" stroke-width="1.3"/><circle cx="10" cy="10.8" r="1.6" fill="#f9fafb" stroke="currentColor" stroke-width="1.3"/></svg>',
+  newdir: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M2.4 5.4c0-.7.6-1.3 1.3-1.3h2l1.1 1.3h3.9c.7 0 1.3.6 1.3 1.3v3.7c0 .7-.6 1.3-1.3 1.3H3.7c-.7 0-1.3-.6-1.3-1.3V5.4z" stroke="currentColor" stroke-width="1.2"/><path d="M8 6.6v3.2M6.4 8.2h3.2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+  bell: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.1 10.7V7.4a3.9 3.9 0 017.8 0v3.3l1 1.3H3.1l1-1.3z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M6.6 12.8a1.6 1.6 0 002.8 0" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>',
+  memory: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="3.1" y="3.1" width="9.8" height="9.8" rx="2" stroke="currentColor" stroke-width="1.25"/><path d="M6 3.1v9.8M10 3.1v9.8M3.1 6h9.8M3.1 10h9.8" stroke="currentColor" stroke-width="1" opacity=".55"/></svg>',
+  doc: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 2.8h5l3 3v7.4H4V2.8z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M9 2.9v3.1h3.1M5.8 9h4.2M5.8 11.2h3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>',
+};
+
+const PLUGINS = [
+  { label: '插件', icon: 'plugin', pinned: true },
+  { label: '自动化任务', icon: 'clock', pinned: true },
+  { label: '用量统计', icon: 'chart' },
+  { label: '便签墙', icon: 'note' },
+  { label: '记忆卡', icon: 'brain' },
+  { label: '邮件', icon: 'mail' },
+  { label: '通知', icon: 'bell' },
+];
+
+const WORKSPACES = ['dsh-pin', 'dsh-todo', 'dsh-mail', 'note', 'paper', 'dsh-doc', 'Downloads'];
+
+const prow = ({ label, icon, pinned, hov, src, drop, id }) => `
+  <div class="prow${hov ? ' hov' : ''}${src ? ' src' : ''}${drop === 'before' ? ' drop-before' : drop === 'after' ? ' drop-after' : ''}"
+       ${id ? `data-p="${id}"` : ''}>
+    <span class="ico">${ICON[icon] || ICON.plugin}</span>
+    <span class="lab">${label}</span>
+    ${pinned ? `<span class="pin on" title="已置顶">${ICON.pinFill}</span>` : ''}
+  </div>`;
+
+const wrow = ({ label, pinned, hov, src, drop, acts }) => `
+  <div class="wrow${hov ? ' hov' : ''}${src ? ' src' : ''}${drop === 'before' ? ' drop-before' : drop === 'after' ? ' drop-after' : ''}">
+    <span class="ico">${ICON.folder}</span><span class="lab">${label}</span>
+    ${acts
+      ? `<span class="acts"><span class="iconbtn">${ICON.pinIcon}</span><span class="iconbtn">${ICON.doc}</span></span>`
+      : pinned ? `<span class="pin on" title="已置顶">${ICON.pinFill}</span>` : ''}
+  </div>`;
+
+const wsHead = () => `<div class="ws-head"><span>工作区</span><span class="tools">${ICON.search}${ICON.sliders}${ICON.newdir}</span></div>`;
+
+const chrome = (width, body, height = 700) => `
+  <div class="frame"><div class="side" style="width:${width}px;height:${height}px">
+    <div class="brand">${ICON.whale}<span class="word">deepseek</span><span class="bmark">HARNESS</span>
+      <span class="grow"></span><span class="iconbtn">${ICON.collapse}</span></div>
+    <div class="newbtn">${ICON.plus}<span>新会话</span></div>
+    ${body}
+  </div></div>`;
+
+/* A：插件拖动中（上下堆叠，280px） */
+const panelDragBody = `
+  <div class="body stacked">
+    <div class="sec-head"><span>插件</span><span class="count">7</span><span class="grow"></span>${ICON.chevron}</div>
+    <div class="nav">
+      ${prow(PLUGINS[0])}
+      ${prow(PLUGINS[1])}
+      ${prow({ ...PLUGINS[2], drop: 'before' })}
+      ${prow(PLUGINS[3])}
+      ${prow(PLUGINS[4])}
+      ${prow({ ...PLUGINS[5], src: true })}
+      ${prow(PLUGINS[6])}
+      <div class="divider-line"></div>
+      <div class="prow more-row"><span class="ico">${ICON.grid}</span><span class="lab">更多</span></div>
+    </div>
+    <div class="resizer"><i></i></div>
+    ${wsHead()}
+    <div class="ws-list">
+      ${WORKSPACES.slice(0, 7).map((label, i) => wrow({ label, pinned: i < 2, hov: i === 2 })).join('')}
+    </div>
+  </div>`;
+
+/* B：工作区拖动中（置顶项拖出置顶区） */
+const workspaceDragBody = `
+  <div class="body stacked">
+    <div class="sec-head"><span>插件</span><span class="count">7</span><span class="grow"></span>${ICON.chevron}</div>
+    <div class="nav">
+      ${PLUGINS.map((p, i) => prow({ ...p, pinned: i < 2 })).join('')}
+      <div class="divider-line"></div>
+      <div class="prow more-row"><span class="ico">${ICON.grid}</span><span class="lab">更多</span></div>
+    </div>
+    <div class="resizer"><i></i></div>
+    ${wsHead()}
+    <div class="ws-list">
+      ${wrow({ label: 'dsh-pin', pinned: true })}
+      ${wrow({ label: 'dsh-todo', pinned: true, src: true })}
+      ${wrow({ label: 'dsh-mail', drop: 'after', hov: true, acts: true })}
+      ${wrow({ label: 'note' })}
+      ${wrow({ label: 'paper' })}
+      ${wrow({ label: 'dsh-doc' })}
+      ${wrow({ label: 'Downloads' })}
+    </div>
+  </div>`;
+
+/* C：并排 · 文字（420px），在插件列里拖动 */
+const columnsDragBody = `
+  <div class="body split" style="--pcol:160px">
+    <div class="col-plugin">
+      <div class="nav">
+        ${prow(PLUGINS[0])}
+        ${prow({ ...PLUGINS[1], drop: 'before' })}
+        ${prow({ ...PLUGINS[2], src: true })}
+        ${prow(PLUGINS[3])}
+        ${prow(PLUGINS[4])}
+        ${prow(PLUGINS[5])}
+        <div class="divider-line"></div>
+        <div class="prow more-row"><span class="ico">${ICON.grid}</span><span class="lab">更多</span></div>
+      </div>
+    </div>
+    <div class="divider-v"><i></i></div>
+    <div class="col-ws">
+      ${wsHead()}
+      <div class="ws-list">
+        ${wrow({ label: 'dsh-pin', pinned: true })}
+        ${wrow({ label: 'dsh-todo', pinned: true })}
+        ${wrow({ label: 'dsh-mail', hov: true })}
+        ${wrow({ label: 'note' })}
+        ${wrow({ label: 'paper' })}
+        ${wrow({ label: 'dsh-doc' })}
+      </div>
+    </div>
+  </div>`;
+
+/* D：rail 56px */
+const railBody = `
+  <div class="brand">${ICON.whale}</div>
+  <div class="rail-list">
+    <div class="rail-item sel">${ICON.plugin}</div>
+    <div class="rail-item drop-before">${ICON.clock}</div>
+    <div class="rail-item src">${ICON.chart}</div>
+    <div class="rail-item">${ICON.note}</div>
+    <div class="rail-item">${ICON.mail}</div>
+    <div class="rail-item">${ICON.grid}</div>
+  </div>`;
+
+const CASES = [
+  {
+    tag: '上下堆叠 · 280px',
+    cls: 'ok',
+    head: '拖动插件行',
+    desc: '按住「邮件」往上拖，插入线停在「用量统计」上方；松手后邮件就是第 3 个，顺序立即写盘。置顶区内部互换时，图钉跟着行走。',
+    body: chrome(280, panelDragBody, 760),
+  },
+  {
+    tag: '上下堆叠 · 280px',
+    cls: 'warn',
+    head: '拖动工作区，不再回弹',
+    desc: '把置顶的「dsh-todo」拖到「dsh-mail」下面：松手后它停在那里，图钉消失；「dsh-pin」仍是置顶，不会被一起拉回。',
+    body: chrome(280, workspaceDragBody, 760),
+  },
+  {
+    tag: '并排 · 文字 · 420px',
+    cls: 'ok',
+    head: '并排列里同样能拖',
+    desc: '插件列 160px、工作区 235px。插入线只跨插件列，工作区列表不受影响；悬停图钉和排名都保持原样。',
+    body: chrome(420, columnsDragBody, 620),
+  },
+  {
+    tag: 'rail · 56px',
+    cls: '',
+    head: '收成图标条也能拖',
+    desc: '图标条里没有工作区行；插件图标照常拖动排序，松手后展开侧栏顺序不变。',
+    body: `<div class="frame railframe"><div class="side rail">${railBody}</div></div>`,
+  },
+];
+
+document.getElementById('cases').innerHTML = CASES.map((c) => `
+  <div class="case" style="width:${Math.max(300, parseInt(c.body.match(/width:(\d+)px/)?.[1] || 300) + 42)}px">
+    <div class="cap"><span class="tag ${c.cls}">${c.tag}</span><strong>${c.head}</strong>${c.desc}</div>
+    ${c.body}
+  </div>`).join('');
+
+/* 规则示意 */
+const ROW = (label, pinned) => `<div class="m-row${pinned ? ' pinned' : ''}">${label}${pinned ? '<i class="m-pin"></i>' : ''}</div>`;
+const GAP = '<div class="m-gap"></div>';
+const RULES = [
+  {
+    title: '置顶区内部互换',
+    desc: '两个置顶项换位，图钉留在原行上，顺序按手动结果保存。',
+    before: ROW('插件', true) + ROW('自动化任务', true) + ROW('用量统计'),
+    after: ROW('自动化任务', true) + ROW('插件', true) + ROW('用量统计'),
+  },
+  {
+    title: '拖出置顶区',
+    desc: '置顶项被拖到非置顶项之后，只清除它自己的图钉；其它置顶不动。',
+    before: ROW('dsh-pin', true) + ROW('dsh-todo', true) + ROW('dsh-mail'),
+    after: ROW('dsh-pin', true) + ROW('dsh-mail') + ROW('dsh-todo'),
+  },
+  {
+    title: '非置顶拖进顶部',
+    desc: '插到第 1 位后，被它挤下去的置顶项取消置顶，避免马上又被拉回去。',
+    before: ROW('插件', true) + ROW('自动化任务', true) + ROW('用量统计'),
+    after: ROW('用量统计') + ROW('插件') + ROW('自动化任务'),
+  },
+];
+document.getElementById('rules').innerHTML = RULES.map((r) => `
+  <div class="rule">
+    <h3>${r.title}</h3>
+    <p>${r.desc}</p>
+    <div class="mini">
+      <div class="mini-label">拖动前</div>
+      ${r.before}
+      <div class="mini-label">松手后</div>
+      ${r.after}
+    </div>
+  </div>`).join('');
+</script>
+</body>
+</html>

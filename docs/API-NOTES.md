@@ -869,3 +869,15 @@ grep -n "async insertBefore(workspaceId, beforeWorkspaceId)" $SRC/dsh-api-worksp
 grep -n "createPanelPins" $SRC/dsh-client-ui-sidebar/lib/client.js
 grep -n "declares no dsh.bundle" $SRC/dsh-app-boot/lib/index.js
 ```
+
+---
+
+## 16. 2026-11-27 补充：拖动排序的顺序来源
+
+- 面板 `sidebar.panellist` 的 `order` 依然在注册时固定，宿主没有排序 API；dsh-pin 自己保存完整顺序
+  `dsh-pin.panel-order.v1`，DOM 重排 + 该键即为唯一事实。置顶集合 `dsh-pin.panels.v1` 被裁成
+  「顺序开头连续的置顶项」，拖动后不再有把置顶项拉回顶部的渲染期逻辑。
+- 工作区顺序仍完全由宿主保存：拖动走宿主原生 DnD（内部 `workspaces.insertBefore`），插件不写本地顺序。
+  拖动结束后只做一件事：把已经不在顺序开头的置顶记录删除，避免 `restorePinnedPrefix()` 把用户拖走的位置拉回。
+- 原生 DnD 的 `dragstart` 触发在 draggable 元素上（rc.5 是 `div.panelEntry`，不是里面的按钮），
+  在 `dragover` 里不要 `stopPropagation()`，否则 drop 事件会落到 document，读不到真实目标。

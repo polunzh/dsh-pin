@@ -40,6 +40,18 @@ function finish() {
 const cdp = await CDP.connect();
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** 匿名 profile 首次进入会弹「Get started」模态框，挡住设置与侧栏命中。 */
+async function dismissOnboarding() {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const open = await cdp.evaluate(`!!document.querySelector('[role="dialog"]')`).catch(() => false);
+    if (!open) return true;
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await sleep(400);
+  }
+  return false;
+}
+
 async function waitFor(expression, timeoutMs = 20000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -100,7 +112,7 @@ async function openSection() {
   await sleep(800);
   const opened = await cdp.evaluate(`(() => {
     const item = [...document.querySelectorAll('[role="menuitem"], button')]
-      .find((node) => /^(Settings|设置)/.test((node.innerText || '').trim()));
+      .find((node) => /^(Settings|设置)$/.test((node.innerText || '').trim().split(String.fromCharCode(10))[0].trim()));
     item?.click();
     return !!item;
   })()`);
@@ -160,7 +172,11 @@ async function snapshot() {
   })()`);
 }
 
+await cdp.setViewport(1600, 1000);
+await cdp.navigate(undefined, { settleMs: 4500 }).catch(() => {});
+await cdp.setViewport(1600, 1000);
 await waitFor('!!window.__dshPin && !!document.querySelector("[data-dsh-pin-panel-section]")');
+await dismissOnboarding();
 await ensureExpanded();
 // 上一轮截图或手工操作可能留下别档布局：先复位再断言默认值。
 await cdp.evaluate(`window.__dshPin.setSidebarLayout('stacked')`);

@@ -6,7 +6,7 @@
 [![CI](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml/badge.svg)](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Pin workspaces and sidebar plugin panels to the top of the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. It also moves the whole plugin panel list above workspace browsing, under a collapsible "Plugins" header that remembers its state — or, from Settings → Sidebar layout, beside the workspaces as its own column. Hover a row, click 📌; click again and the item returns to its exact former slot. Pins survive reloads and restarts.
+Pin workspaces and sidebar plugin panels to the top of the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar — and drag any plugin or workspace row to put it exactly where you want. It also moves the whole plugin panel list above workspace browsing, under a collapsible "Plugins" header that remembers its state, or beside the workspaces as its own column from Settings → Sidebar layout. Hover a row and click 📌 for a one-click move to the top; the pin disappears when you drag that row out of the top block. Order and pins survive reloads and restarts.
 
 ![Pinned workspaces and panels](assets/03-pinned.png)
 
@@ -29,10 +29,22 @@ GitHub and local checkouts work too (`github:polunzh/dsh-pin`, `link:/path/to/ds
 ## Use
 
 - **Pin a workspace** — hover any row under Workspaces, click 📌. It moves to the top; with several pins the most recent comes first.
-- **Pin a panel** — hover any sidebar plugin row (third-party panels, `Plugins`, `Automation tasks`), click 📌. The other panels keep their registration order.
-- **Unpin** — click 📌 again, or click the small pin that pinned items always display.
+- **Pin a panel** — hover any sidebar plugin row (third-party panels, `Plugins`, `Automation tasks`), click 📌. It moves to the front; the other panels keep their current order.
+- **Unpin** — click 📌 again, or click the small pin pinned items always display. A panel drops just below the remaining pinned rows. A workspace returns to the slot it held before pinning while that anchor still exists.
 
 The button matches the native row buttons (24×24 hit area) and never opens or collapses the workspace folder behind it. Pinned rows keep a visible pin so their state reads without hovering.
+
+## Reorder by dragging
+
+Drag a plugin row or a workspace row anywhere in its list; the order is saved on drop. A 2px accent line marks the landing spot, the dragged row fades, and no new handle or button is added.
+
+![Dragging a plugin row](assets/08-order-en.png)
+
+- **Plugins** keep their order in this browser (`dsh-pin.panel-order.v1`). New panels join at the end. Reordering inside the pinned block keeps the pins; a panel dragged out of the block loses its pin and stays where you dropped it.
+- **Workspaces** are persisted by the host through `workspaces.insertBefore`. A pinned workspace dragged away no longer snaps back; pins that end up below an unpinned row are cleared.
+- **Keyboard** — focus a row and press `Alt+↑` / `Alt+↓` to move it one slot. The move is announced with a toast and focus stays on the row.
+- Plugin icons can still be dragged in the 56px rail; workspace rows are not rendered there.
+- Touch drag is not supported, matching the host's own workspace drag.
 
 ## Plugin section on top
 
@@ -63,19 +75,21 @@ Side by side with icons at the default 280px sidebar — the plugin column takes
 
 | | Built in | dsh-pin adds |
 |---|---|---|
-| Workspace order | drag only | pin to top |
-| Workspace pin state | none | persisted, exact restore |
+| Workspace order | drag only | drag anywhere, pinned rows no longer spring back |
+| Workspace pin state | none | persisted; displaced pins cleared on drag |
 | Session pin | `pinnedSessionIds` | left alone |
-| Panel `order` | fixed at registration | pin to top, ordered per browser |
+| Panel `order` | fixed at registration | drag order and pin, saved per browser |
 | Panel pin/unpin | native hover pin (sends the panel to "More") | replaced: native pin hidden, dsh-pin's pin pins to top |
 | Plugin area position | fixed above workspaces | stacked, or a column beside workspaces |
 
 ## How it works
 
 - Workspace order uses the host's own `workspaces.insertBefore` RPC, so the durable registry stores it and every client agrees on it.
-- Unpinning inserts the item before the workspace that used to follow it; a missing anchor falls back to the end of the list.
-- New workspaces are created at the head of the registry. The plugin watches order changes and pulls pins back up, leaving the remaining order alone.
-- Panel order is DOM-only: rows get reordered and the order recorded under `dsh-pin.panels.v1`, with unpin restoring slot registration order.
+- Unpinning a workspace inserts it before the workspace that used to follow it; a missing anchor falls back to the end of the list.
+- New workspaces are created at the head of the registry. The plugin watches order changes and pulls the surviving pinned prefix back up, leaving the rest alone.
+- Panel order is DOM-only: rows are moved and the full order is stored under `dsh-pin.panel-order.v1`. The first load seeds it from the pinned prefix plus registration order; new panels append.
+- Dragging uses the same native HTML5 drag the host already uses for workspaces. On drop, the list is reordered, the order saved, and pins trimmed to the contiguous top block.
+- While a workspace is being dragged, the pin self-heal pauses. When the drop settles, pin records that are no longer in the top block are removed, so a manual move is never pulled back.
 - Moving the list reuses the host's own `nav[class*="panelList"]`: it records a hidden origin marker, then inserts the native `nav` before the workspace branch. If the expected DOM changes, it puts the `nav` back by the marker and leaves the original sidebar working.
 - Newer DSH builds ship their own panel unpin pin (a gray filled pin shown on row hover). dsh-pin hides it and draws its own pin, so each row shows a single pin that turns accent-blue when pinned.
 - The panel pin sits inside the row's `panelEntry` (a sibling of the row), so plugins that draw their own right-edge content — like dsh-todo's pomodoro countdown — can measure it and shift aside instead of overlapping.
@@ -87,9 +101,11 @@ Side by side with icons at the default 280px sidebar — the plugin column takes
 - Web GUI and the desktop web layer only; the TUI has no sidebar.
 - "Ungrouped" is not a real workspace and cannot be pinned.
 - Workspace order is global to the host; panel order is per browser.
-- Dragging a pinned item down snaps it back — unpin first.
+- Touch drag is not supported.
+- "More" is not a panel and always stays last.
+- Unpinning a panel moves it below the remaining pinned rows rather than back to its old registration slot.
 - Depends on internal DOM (`data-row-key`, `panelRow`/`panelEntry`, React fiber), so a major DSH upgrade can disable the buttons until the selectors are updated. The plugin section fails open: with no matching marker it restores the original layout.
-- Debug hook: `window.__dshPin` (`workspaceOrder()`, `panelPins`, `panelSectionCollapsed`, `panelSectionHeight`, `sidebarLayout`, `setSidebarLayout()`, `lastError`, `reassertPins()`).
+- Debug hook: `window.__dshPin` (`workspaceOrder()`, `panelOrder`, `panelPins`, `panelSectionCollapsed`, `panelSectionHeight`, `sidebarLayout`, `setSidebarLayout()`, `lastError`, `reassertPins()`).
 
 ## Development
 
@@ -106,6 +122,7 @@ DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:e2e     # sideba
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:pin     # pin button clickability and regressions
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:panel   # top plugin section (placement, collapse, persistence, rail)
 DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:layout  # sidebar layout (settings section, both columns, restore, reload, rail)
+DSH_PIN_LAB_URL="http://127.0.0.1:3091/?token=…" npm run test:order   # drag reordering (panels, workspaces, pins, keyboard, columns, rail)
 ```
 
 API contracts and DOM experiments: [docs/API-NOTES.md](docs/API-NOTES.md), [docs/DOM-CONTRACTS.md](docs/DOM-CONTRACTS.md).
