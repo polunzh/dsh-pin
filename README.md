@@ -46,7 +46,7 @@ The row itself becomes the dashed gap and is hidden while the floating drag imag
 - **Workspaces** are persisted by the host through `workspaces.insertBefore`. A pinned workspace dragged away no longer snaps back; pins that end up below an unpinned row are cleared. The dropped group (including expanded sessions) slides into place.
 - **Keyboard** — focus a row and press `Alt+↑` / `Alt+↓` to move it one slot. The move is announced with a toast and focus stays on the row.
 - **Reduce Motion** — with the system setting on, the gap/lift animation is replaced by the 2px accent line; the drop still lands on the indicated slot.
-- Plugin icons can still be dragged in the 56px rail; workspace rows are not rendered there.
+- In the icon column and the 56px rail only the plugin logo lifts, not a white row card; workspace rows are not rendered in the rail.
 - Touch drag is not supported, matching the host's own workspace drag.
 
 ## Plugin section on top

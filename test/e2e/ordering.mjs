@@ -181,6 +181,7 @@ async function snapshot() {
       ghost: document.querySelector('[data-dsh-pin-ghost]')?.getAttribute('data-dsh-pin-ghost') ?? null,
       transformed: [...document.querySelectorAll('[data-dsh-pin-draggable]')].filter((el) => el.style.transform).length,
       motionStats: hook?.motionStats ?? { panelDrops: 0, workspaceSettles: 0 },
+      dragImageKind: document.querySelector('[data-dsh-pin-drag-image]')?.getAttribute('data-dsh-pin-drag-image') ?? null,
       layout: hook?.sidebarLayout ?? null,
       records: hook?.workspaceRecords ?? null,
       workspaceOrder: hook?.workspaceOrder?.() ?? [],
@@ -246,6 +247,7 @@ try {
       mid.ghost === ids[1] && mid.sorting === true && mid.transformed > 0 && mid.dropMarks === 0,
       JSON.stringify({ ghost: mid.ghost, sorting: mid.sorting, transformed: mid.transformed, lines: mid.dropMarks }),
     );
+    check('堆叠拖起的是整行影像', mid.dragImageKind === 'row', String(mid.dragImageKind));
     state = await snapshot();
     check('拖动松手后跑完一次让位收尾', state.motionStats.panelDrops >= 1, JSON.stringify(state.motionStats));
     check('拖动后顺序立即变化', state.order[0] === ids[1], JSON.stringify(state.order));
@@ -313,9 +315,10 @@ try {
   await cdp.wait(800);
   const iconRows = await panelRows();
   if (iconRows.length >= 2) {
-    await mouseDrag({ x: iconRows[1].x, fromY: iconRows[1].mid, toY: iconRows[0].top + 4 });
+    const iconMid = await dragPanelWithProbe(iconRows, 1, iconRows[0].top + 4);
     const icons = await snapshot();
     check('并排 · 图标下拖动仍然生效', icons.order[0] === iconRows[1].id, JSON.stringify(icons.order));
+    check('并排 · 图标拖起的是 Logo，不是整行卡片', iconMid.dragImageKind === 'icon', String(iconMid.dragImageKind));
   } else {
     skip('并排图标列下面板不足两行', String(iconRows.length));
   }

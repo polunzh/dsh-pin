@@ -838,6 +838,8 @@ function install(ctx) {
   let panelMotion = null;
   /** 工作区拖动开始时的 groupSection 顶坐标，用于松手后的 FLIP。 */
   let workspaceDragRects = new Map();
+  /** 自定义 drag image 的离屏节点；WebKit 需要它多存活一会儿。 */
+  let panelDragImageNode = null;
   /** 动画清理定时器；卸载时统一清掉。 */
   const motionTimers = new Set();
   const motionStats = { panelDrops: 0, workspaceSettles: 0 };
@@ -1992,18 +1994,66 @@ function install(ctx) {
     panelMotion = null;
     clearPanelDropMarks();
     clearPanelMotionStyles();
+    clearPanelDragImage();
+  }
+
+  function clearPanelDragImage() {
+    panelDragImageNode?.remove();
+    panelDragImageNode = null;
+  }
+
+  /** 图标列 / rail 里行只剩一个 Logo，拖起时也只浮 Logo，不要整行白卡片。 */
+  function createCompactPanelDragImage(entry) {
+    const glyph = entry.querySelector('span[class*="panelGlyph"]');
+    if (!glyph || !glyph.querySelector("svg")) return null;
+    const wrapper = document.createElement("div");
+    const icon = glyph.cloneNode(true);
+    const color = typeof getComputedStyle === "function" ? getComputedStyle(glyph).color : "";
+    wrapper.style.cssText = [
+      "position:fixed",
+      "left:-4000px",
+      "top:-4000px",
+      "width:36px",
+      "height:36px",
+      "display:flex",
+      "align-items:center",
+      "justify-content:center",
+      "pointer-events:none",
+      "filter:drop-shadow(0 6px 14px rgba(16,24,40,.28))",
+      "transform:scale(1.12)",
+      "transform-origin:center center",
+      "z-index:-1",
+    ].join(";");
+    if (color) wrapper.style.color = color;
+    icon.style.display = "inline-flex";
+    icon.style.alignItems = "center";
+    icon.style.justifyContent = "center";
+    wrapper.setAttribute("data-dsh-pin-drag-image", "icon");
+    wrapper.appendChild(icon);
+    document.body.appendChild(wrapper);
+    panelDragImageNode = wrapper;
+    return { node: wrapper, width: 36, height: 36 };
   }
 
   /** 行宽、行高都从实际 DOM 取；自定义 drag image 用它们保持 1:1。 */
   function createPanelDragImage(entry) {
+    clearPanelDragImage();
     const width = entry.offsetWidth;
     const height = entry.offsetHeight;
     if (!width || !height) return null;
+    const compact =
+      !!entry.closest('[data-dsh-pin-panel-layout="columns-icons"]') ||
+      !!entry.closest(`[${ATTR.panelSectionRail}]`);
+    if (compact) {
+      const iconImage = createCompactPanelDragImage(entry);
+      if (iconImage) return iconImage;
+    }
     const clone = entry.cloneNode(true);
     clone.removeAttribute(ATTR.panelGhost);
     clone.removeAttribute(ATTR.panelLanded);
     clone.removeAttribute("draggable");
     clone.removeAttribute("id");
+    clone.setAttribute("data-dsh-pin-drag-image", "row");
     for (const node of clone.querySelectorAll(
       `[${ATTR.pin}], [${ATTR.marker}], [${ATTR.tip}]`,
     )) {
@@ -2011,8 +2061,8 @@ function install(ctx) {
     }
     Object.assign(clone.style, {
       position: "fixed",
-      left: "-2000px",
-      top: "-2000px",
+      left: "-4000px",
+      top: "-4000px",
       width: `${width}px`,
       height: `${height}px`,
       margin: "0",
@@ -2028,6 +2078,7 @@ function install(ctx) {
       overflow: "hidden",
     });
     document.body.appendChild(clone);
+    panelDragImageNode = clone;
     return { node: clone, width, height };
   }
 
@@ -2162,6 +2213,7 @@ function install(ctx) {
     const landed = motion.entries.get(landedId) ?? null;
     draggingPanelId = null;
     panelMotion = null;
+    clearPanelDragImage();
 
     if (changed) {
       panelOrder = nextOrder;
@@ -2191,6 +2243,7 @@ function install(ctx) {
     const list = motion.list;
     draggingPanelId = null;
     panelMotion = null;
+    clearPanelDragImage();
     for (const [, entry] of motion.entries) {
       entry.removeAttribute(ATTR.panelGhost);
       entry.style.transform = "";
@@ -2533,7 +2586,6 @@ function install(ctx) {
     } catch {
       /* 某些环境下 dataTransfer 只读；拖动本身仍可用 */
     }
-    if (dragImage) setTimeout(() => dragImage.node.remove(), 0);
   }
 
   function onDragOver(event) {

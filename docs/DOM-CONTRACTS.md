@@ -531,7 +531,7 @@ node test/e2e/sidebar-layout.mjs
 | 空槽 | 源行内容 `visibility:hidden`，entry 保留高度；背景 9% 强调色、`outline:1px dashed`、`outline-offset:-1px`；`pointer-events:none`，否则源行被 transform 到目标槽后浏览器会把它当拖拽源自身而不发 dragover/drop |
 | 让位 | 每行只写 `transform: translateY(...)`；目标槽由 `panelSlotTops()` 按视觉顺序、行高、行距计算；行过渡 260ms `cubic-bezier(.22,1.18,.36,1)` |
 | 目标判定 | 指针的列表内容坐标（`clientY - listRect.top + scrollTop`）与槽位中线比较；不读正在过渡中的实时行中心，避免抖动 |
-| 浮动影像 | 克隆 entry，去掉图钉，`scale(1.03)`、阴影、95% 不透明；`setDragImage(clone, w/2, h+12)`，影像浮在指针上方、不挡空槽 |
+| 浮动影像 | 堆叠/文字列：克隆 entry，去掉图钉，`scale(1.03)`、阴影、95% 不透明；并排图标列/rail：只克隆 `span[class*="panelGlyph"]`，36px、`scale(1.12)`、`drop-shadow`，不出现整行白底卡片；两种都 `setDragImage(clone, w/2, h+12)`，影像浮在指针上方、不挡空槽；节点 `data-dsh-pin-drag-image="row|icon"`，保留到拖动结束 |
 | 放下 | 顺序写 `panel-order.v1`，置顶裁前缀；DOM 重排后对每行做 FLIP（反向 transform → 0，260ms）；落点 entry 加 `data-dsh-pin-landed` 做 180ms 回弹 |
 | 取消 | 移除 ghost，`transform` 过渡归零，300ms 后清 `data-dsh-pin-sorting`；顺序不变 |
 | 减少动态效果 | 不建 ghost/浮动影像/transform；`data-dsh-pin-drop` 插入线恢复；松手立即重排 |

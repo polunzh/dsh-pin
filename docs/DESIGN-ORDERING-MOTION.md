@@ -89,7 +89,7 @@ macOS Dock 的做法是：拖起的图标浮在指针下，原位置让出来，
 | 让位/回位 | 260ms，`cubic-bezier(0.22, 1.18, 0.36, 1)`；`prefers-reduced-motion` 下 0ms |
 | 落点回弹 | 180ms，`scale(1 → 1.02 → 1)` |
 | 空槽 | 背景 `color-mix(in srgb, 强调色 9%, transparent)`；1px 虚线 `color-mix(... 45%, transparent)`；圆角沿用行本身 |
-| 浮动影像 | `scale(1.03)`，95% 不透明，`0 10px 24px rgba(0,0,0,.18)` 阴影；hotspot 在影像下方，影像停在指针上方 |
+| 浮动影像 | 堆叠/文字列：行克隆 `scale(1.03)`、95% 不透明、`0 10px 24px rgba(0,0,0,.18)` 阴影；并排图标列与 rail：只浮 36px 的 Logo，`scale(1.12)` + `drop-shadow`，不出现整行白底卡片；hotspot 都在影像下方，影像停在指针上方 |
 | 空槽内容 | `visibility: hidden`；高度、行距、内边距保持不变 |
 | 非源行 | 不加透明度、不加缩放，只做 Y 位移 |
 | 插入线 | 拖动模式下移除；`prefers-reduced-motion` 下恢复 |
