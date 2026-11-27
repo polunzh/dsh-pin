@@ -418,10 +418,15 @@ DSH_PIN_TARGET=127.0.0.1:3092 node test/e2e/panel-section.mjs
 [data-dsh-pin-panel-layout] {
   grid-template-columns: 4px var(--dsh-pin-plugin-col) 9px minmax(0, 1fr) calc(var(--dsh-sidebar-inline-padding) - 2px);
 }
-[data-dsh-pin-panel-layout] > [data-dsh-pin-panel-section] { grid-column: 2; grid-row: 2; border-right: 1px solid …; }
+[data-dsh-pin-panel-layout] > [data-dsh-pin-panel-section] { grid-column: 2; grid-row: 2; }
+/* 分割线是 scrollArea 上的背景渐变，从第 2 行（8px）铺到滚动区底部；
+   不用 border-right，否则外壳高度只到插件列表末尾，线会在工作区中间断掉。 */
 [data-dsh-pin-panel-layout] > [class*="regionArea"] { grid-column: 4; grid-row: 2 / span 3; }
 ```
 
+- 分割线不再用插件外壳的 `border-right`（外壳只到插件列表末尾，线会停在半空）：改为 `scrollArea` 的
+  `background-image` 1px 竖线，`background-position: 0 8px`、`background-size: 100% calc(100% - 8px)`，
+  横坐标 `4px + --dsh-pin-plugin-col - 1px`（正好落在原边框位置），随滚动区铺满可视高度。
 - 第 1 列 4px 仍是滚动条槽，第 3 列 9px 是分隔留白，第 5 列沿用宿主的 6px 内缩；`scrollArea` 仍是滚动容器，
   宿主的工作区滚动与滚轮接力（`scroll-handoff`）不换容器。
 - 切回 `stacked` = 删掉属性与 `--dsh-pin-plugin-col`，宿主网格按自己的 CSS 复原。

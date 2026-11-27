@@ -157,6 +157,9 @@ async function snapshot() {
       attr: scrollport?.getAttribute('data-dsh-pin-panel-layout') ?? null,
       colVar: scrollport?.style.getPropertyValue('--dsh-pin-plugin-col') ?? '',
       cols: scrollport ? getComputedStyle(scrollport).gridTemplateColumns : null,
+      dividerBg: scrollport ? getComputedStyle(scrollport).backgroundImage : null,
+      dividerSize: scrollport ? getComputedStyle(scrollport).backgroundSize : null,
+      sectionDivider: section ? getComputedStyle(section).borderRightWidth : null,
       panelListCount: document.querySelectorAll('nav[class*="panelList"]').length,
       section: rect(section),
       nav: rect(nav),
@@ -210,6 +213,11 @@ if (section) {
   const icons = await snapshot();
   check('切到并排·图标：写入属性与 44px 变量', icons.attr === 'columns-icons' && icons.colVar === '44px', `attr=${icons.attr} col=${icons.colVar}`);
   check('并排·图标：插件列 44px、工作区在右且变窄', icons.section?.w === 44 && icons.region.x > icons.section.x && icons.region.w < icons.nav.w + icons.region.w, JSON.stringify({ section: icons.section, region: icons.region }));
+  check(
+    '并排分割线画在滚动区背景上并铺满高度（不随插件列表结束）',
+    /linear-gradient/.test(icons.dividerBg || '') && /100%/.test(icons.dividerSize || '') && icons.sectionDivider === '0px',
+    JSON.stringify({ bg: icons.dividerBg?.slice(0, 40), size: icons.dividerSize, border: icons.sectionDivider }),
+  );
   check('并排·图标：插件列表只有一份、标签隐藏', icons.panelListCount === 1 && icons.titleDisplay === 'none', `title=${icons.titleDisplay}`);
   check('并排·图标：面板图钉隐藏、不再挂原生 title', icons.pinDisplay === 'none' && icons.rowTooltipAttr === false && icons.rowTitle === null, `pin=${icons.pinDisplay} title=${icons.rowTitle}`);
   check('并排·图标：折叠箭头隐藏、面板列表常驻', icons.headerHidden === true && icons.navHidden === false, `header=${icons.headerHidden} nav=${icons.navHidden}`);
