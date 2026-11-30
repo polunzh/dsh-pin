@@ -3,6 +3,7 @@
 # dsh-pin
 
 [![npm](https://img.shields.io/npm/v/@polunzh/dsh-pin)](https://www.npmjs.com/package/@polunzh/dsh-pin)
+[![开放插件市场](https://img.shields.io/endpoint?url=https%3A%2F%2Fdshopen.org%2Fbadge%2F%2540polunzh%2Fdsh-pin.json)](https://dshopen.org/zh/plugins/@polunzh/dsh-pin/)
 [![CI](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml/badge.svg)](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -25,6 +26,8 @@ dsh plugin --profile desktop add @polunzh/dsh-pin
 ```
 
 也可以从 GitHub（`github:polunzh/dsh-pin`）、本地目录（`link:/path/to/dsh-pin`）安装，或在 DSH 设置里的插件市场搜索安装。装完重启 DSH 或重载 profile。
+
+已收录到[开放插件市场](https://dshopen.org/zh/plugins/@polunzh/dsh-pin/)（站上叫「侧栏整理」）：在「插件 → 实验性插件」里打开「自定义插件市场」，再到「发现 → 添加索引源」粘贴 `https://dshopen.org/index.json`，就能在里面搜到并安装。需要 DSH 0.2.2-rc.5 或更新版本（低于 0.3.0）。
 
 ## 使用
 

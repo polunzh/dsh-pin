@@ -1,6 +1,6 @@
 {
   "name": "@polunzh/dsh-pin",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "Move the whole sidebar plugin list above workspaces with a collapsible header, optionally into a column beside the workspaces; drag plugin and workspace rows to reorder, and pin either to the top. 把侧栏整份插件列表移到工作区上方并支持折叠，可切换成工作区左侧的并排列；插件行和工作区行都能拖动排序，也能一键置顶。",
   "type": "module",
   "main": "./lib/index.js",

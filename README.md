@@ -3,6 +3,7 @@
 # dsh-pin
 
 [![npm](https://img.shields.io/npm/v/@polunzh/dsh-pin)](https://www.npmjs.com/package/@polunzh/dsh-pin)
+[![Open Plugin Market](https://img.shields.io/endpoint?url=https%3A%2F%2Fdshopen.org%2Fbadge%2F%2540polunzh%2Fdsh-pin.json)](https://dshopen.org/plugins/@polunzh/dsh-pin/)
 [![CI](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml/badge.svg)](https://github.com/polunzh/dsh-pin/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -25,6 +26,8 @@ dsh plugin --profile desktop add @polunzh/dsh-pin
 ```
 
 GitHub and local checkouts work too (`github:polunzh/dsh-pin`, `link:/path/to/dsh-pin`), as does the plugin marketplace in DSH settings. Restart DSH or reload the profile afterwards.
+
+It is listed on [Open Plugin Market](https://dshopen.org/plugins/@polunzh/dsh-pin/) as **DSH Pin**: turn on Custom plugin markets under Plugins → Experimental, then paste `https://dshopen.org/index.json` into Discover → Add index source and install from there. Requires DSH 0.2.2-rc.5 or newer (up to 0.3.0).
 
 ## Use
 
