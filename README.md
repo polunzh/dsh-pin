@@ -27,7 +27,7 @@ dsh plugin --profile desktop add @polunzh/dsh-pin
 
 GitHub and local checkouts work too (`github:polunzh/dsh-pin`, `link:/path/to/dsh-pin`), as does the plugin marketplace in DSH settings. Restart DSH or reload the profile afterwards.
 
-It is listed on [Open Plugin Market](https://dshopen.org/plugins/@polunzh/dsh-pin/) as **DSH Pin**: turn on Custom plugin markets under Plugins → Experimental, then paste `https://dshopen.org/index.json` into Discover → Add index source and install from there. Requires DSH 0.2.2-rc.5 or newer (up to 0.3.0).
+It is listed on [Open Plugin Market](https://dshopen.org/plugins/@polunzh/dsh-pin/) as **DSH Pin**: turn on Custom plugin markets under Plugins → Experimental, then paste `https://dshopen.org/index.json` into Discover → Add index source and install from there. Requires DSH 0.3.0-rc.1 or newer, below 0.4.0.
 
 ## Use
 
