@@ -27,7 +27,7 @@ dsh plugin --profile desktop add @polunzh/dsh-pin
 
 也可以从 GitHub（`github:polunzh/dsh-pin`）、本地目录（`link:/path/to/dsh-pin`）安装，或在 DSH 设置里的插件市场搜索安装。装完重启 DSH 或重载 profile。
 
-已收录到[开放插件市场](https://dshopen.org/zh/plugins/@polunzh/dsh-pin/)（站上叫「侧栏整理」）：在「插件 → 实验性插件」里打开「自定义插件市场」，再到「发现 → 添加索引源」粘贴 `https://dshopen.org/index.json`，就能在里面搜到并安装。需要 DSH 0.3.0-rc.1 或更新版本（低于 0.4.0）。
+已收录到[开放插件市场](https://dshopen.org/zh/plugins/@polunzh/dsh-pin/)（站上叫「侧栏整理」）：在「插件 → 实验性插件」里打开「自定义插件市场」，再到「发现 → 添加索引源」粘贴 `https://dshopen.org/index.json`，就能在里面搜到并安装。需要 DSH 0.3.0-rc.1 或更新版本（低于 0.5.0）。
 
 ## 使用
 

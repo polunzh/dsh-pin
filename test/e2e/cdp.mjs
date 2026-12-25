@@ -49,6 +49,31 @@ export const DEFAULTS = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * 关掉匿名 profile 首次进入/每次刷新都会出现的 Preview Notice 与 Get started 弹窗。
+ * 它们带全屏遮罩，会吃掉真实鼠标事件（hover、拖动、折叠按钮都点不到）。
+ * @param {CDP} cdp
+ * @returns {Promise<boolean>} 没有遮挡弹窗时返回 true。
+ */
+export async function dismissBlockingDialogs(cdp) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const state = await cdp.evaluate(`(() => {
+      const dialog = [...document.querySelectorAll('[role="dialog"]')]
+        .find((item) => /Preview Notice|Get started/.test(item.innerText));
+      if (!dialog) return 'none';
+      const button = dialog.querySelector('button[aria-label="Close"]')
+        ?? [...dialog.querySelectorAll('button')].find((item) => item.innerText.trim() === 'Continue');
+      if (!button) return 'blocked';
+      button.click();
+      return 'clicked';
+    })()`).catch(() => 'error');
+    if (state === 'none') return true;
+    if (state === 'blocked' || state === 'error') return false;
+    await sleep(400);
+  }
+  return false;
+}
+
 export class CDP {
   /** @param {{cdp?: string, target?: string}} opts */
   constructor(opts = {}) {

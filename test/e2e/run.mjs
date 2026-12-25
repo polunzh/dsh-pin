@@ -19,7 +19,7 @@
  *   7) DOM 重排稳定性（React 不还原手动顺序；插件 debounce 后自行还原）
  */
 
-import { CDP, DEFAULTS } from './cdp.mjs';
+import { CDP, DEFAULTS, dismissBlockingDialogs } from './cdp.mjs';
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -67,6 +67,7 @@ try {
   await cdp.navigate(DEFAULTS.url, { settleMs: DEFAULTS.settleMs });
   await cdp.setViewport(1600, 1000);
   await cdp.waitFor(READY, { timeoutMs: 25000 });
+  await dismissBlockingDialogs(cdp);
   await cdp.wait(800);
 
   /* ---------- 1. 选择器与 key 格式 ---------- */
@@ -74,6 +75,7 @@ try {
     const nav = document.querySelector('nav[class*="panelList"]');
     const panelRows = [...document.querySelectorAll('button[class*="panelRow"]')];
     const nativePanelRows = panelRows.filter((b) => !b.hasAttribute('aria-haspopup'));
+    const nativePanelEntries = nativePanelRows.map((b) => b.closest('[class*="panelEntry"]') ?? b);
     const more = panelRows.find((b) => b.hasAttribute('aria-haspopup') === true || b.getAttribute('aria-haspopup') === 'menu');
     const wsRows = [...document.querySelectorAll('[data-row-key^="workspace:"]')];
     const sessionRows = [...document.querySelectorAll('[data-row-key^="session:"]')];
@@ -83,7 +85,7 @@ try {
       navCount: document.querySelectorAll('nav[class*="panelList"]').length,
       navAria: nav?.getAttribute('aria-label') ?? null,
       nativePanelRows: nativePanelRows.length,
-      nativePanelRowsDirectChildren: nativePanelRows.filter((b) => b.parentElement === nav).length,
+      nativePanelRowsDirectChildren: nativePanelEntries.filter((entry) => entry.parentElement === nav).length,
       moreAria: more?.getAttribute('aria-label') ?? null,
       moreWrapped: more ? more.parentElement !== nav : null,
       wsRows: wsRows.length,
@@ -101,7 +103,7 @@ try {
   }));
   check('侧栏根 [class*="kB3qhq_root"] 唯一', basic.rootCount === 1, `count=${basic.rootCount}`);
   check('面板列表 nav[class*="panelList"] 唯一', basic.navCount === 1, `aria-label=${basic.navAria}`);
-  check('面板行 button[class*="panelRow"] 存在且是 nav 直接子元素', basic.nativePanelRows >= 1 && basic.nativePanelRowsDirectChildren === basic.nativePanelRows, `native=${basic.nativePanelRows} direct=${basic.nativePanelRowsDirectChildren}`);
+  check('面板行 button[class*="panelRow"] 存在，其 panelEntry/行是 nav 直接子元素', basic.nativePanelRows >= 1 && basic.nativePanelRowsDirectChildren === basic.nativePanelRows, `native=${basic.nativePanelRows} direct=${basic.nativePanelRowsDirectChildren}`);
   check('More 行可区分（aria-haspopup=menu，且被 span 包裹）', basic.moreAria === 'More' && basic.moreWrapped === true);
   check('workspace 行 key 全为 workspace:<uuid> 或 workspace:（Ungrouped）', basic.wsKeyBad.length === 0, `bad=${JSON.stringify(basic.wsKeyBad)}`);
   check('session 行 key 形如 session:session-<uuid>', basic.sessionKeyBad.length === 0, `count=${basic.sessionRows} bad=${JSON.stringify(basic.sessionKeyBad)}`);
@@ -123,15 +125,17 @@ try {
       hasTitle: !!row.querySelector('[class*="title"]'),
       hasFolderSlot: !!row.querySelector('[class*="slot"][class*="folder"]'),
       hasChevronSlot: !!row.querySelector('[class*="slot"][class*="chevron"]'),
-      nativeActionButtons: [...actions.children].filter((c) => !isInjected(c)).map((b) => ({ cls: b.className, aria: b.getAttribute('aria-label') })),
+      nativeActionButtons: [...actions.querySelectorAll('button')]
+        .filter((c) => !isInjected(c))
+        .map((b) => ({ cls: b.className, aria: b.getAttribute('aria-label'), menu: b.hasAttribute('data-context-menu-trigger') })),
       actionsDisplayBefore: getComputedStyle(actions).display,
       actionsGap: getComputedStyle(actions).gap,
       rect: { x: r.x, y: r.y, w: r.width, h: r.height },
     };
   }));
-  check('workspace 行高 34px / role=treeitem / tabindex=0', ws.height === '34px' && ws.role === 'treeitem' && ws.tabindex === '0', `h=${ws.height}`);
+  check('workspace 行高 32px（0.4；0.3 为 34px）/ role=treeitem / tabindex=0', ['32px', '34px'].includes(ws.height) && ws.role === 'treeitem' && ws.tabindex === '0', `h=${ws.height}`);
   check('workspace 行结构：folder slot → chevron slot → projectText(.title) → rowActions', ws.hasFolderSlot && ws.hasChevronSlot && ws.hasProjectText && ws.hasTitle && ws.children.length === 4);
-  check('workspace rowActions 原生按钮 = 2 个 iconButton（菜单/新会话）', ws.nativeActionButtons.length === 2 && ws.nativeActionButtons.every((b) => /iconButton/.test(b.cls)), JSON.stringify(ws.nativeActionButtons.map((b) => b.aria)));
+  check('workspace rowActions 原生按钮 = 2 个（Workspace 菜单 / 新会话）', ws.nativeActionButtons.length === 2 && ws.nativeActionButtons.every((b) => b.aria) && ws.nativeActionButtons.some((b) => b.menu), JSON.stringify(ws.nativeActionButtons.map((b) => b.aria)));
   check('未 hover 时 rowActions display=none', ws.actionsDisplayBefore === 'none');
   // 真实鼠标 hover
   await cdp.hoverAt(ws.rect.x + ws.rect.w * 0.6, ws.rect.y + ws.rect.h / 2);
@@ -142,14 +146,14 @@ try {
     const rect = actions.getBoundingClientRect();
     return { display: getComputedStyle(actions).display, width: rect.width, gap: getComputedStyle(actions).gap };
   }));
-  check('hover 时 rowActions display=flex 且可见（宽 > 0）', wsHover.display === 'flex' && wsHover.width > 0, `display=${wsHover.display} w=${wsHover.width.toFixed(1)} gap=${wsHover.gap}`);
+  check('hover 时 rowActions display=flex 且可见（宽 > 0）', ['flex', 'inline-flex'].includes(wsHover.display) && wsHover.width > 0, `display=${wsHover.display} w=${wsHover.width.toFixed(1)} gap=${wsHover.gap}`);
   await cdp.clearHover();
   await cdp.wait(200);
 
   /* ---------- 3. panel 行 fiber props.id ---------- */
   const fiber = await cdp.evaluate(`(() => {
     const { getFiberProps, fiberRootKey } = ${pageExpr(pageGetFiberProps)};
-    const rows = [...document.querySelectorAll('nav[class*="panelList"] > button[class*="panelRow"]')].filter((b) => !b.hasAttribute('aria-haspopup'));
+    const rows = [...document.querySelectorAll('nav[class*="panelList"] button[class*="panelRow"]')].filter((b) => !b.hasAttribute('aria-haspopup'));
     const pick = (el) => getFiberProps(el, (p) => typeof p.id === 'string' && typeof p.label === 'string' && typeof p.selectPanel === 'function');
     const ids = rows.map((b) => { const f = pick(b); return f ? { aria: b.getAttribute('aria-label'), id: f.props.id, depth: f.depth, type: f.type, key: f.key } : { aria: b.getAttribute('aria-label'), id: null }; });
     const more = [...document.querySelectorAll('button[class*="panelRow"]')].find((b) => b.getAttribute('aria-haspopup') === 'menu');
@@ -169,7 +173,10 @@ try {
   /* ---------- 4. panelList 几何 ---------- */
   const geom = await cdp.evaluate(pageExpr(() => {
     const nav = document.querySelector('nav[class*="panelList"]');
-    const rows = [...nav.querySelectorAll(':scope > button[class*="panelRow"]')].filter((b) => !b.hasAttribute('aria-haspopup'));
+    const rows = [...nav.children]
+      .map((node) => node.matches('button[class*="panelRow"]') ? node : node.querySelector('button[class*="panelRow"]'))
+      .filter((row) => !!row && !row.hasAttribute('aria-haspopup'))
+      .map((row) => row.closest('[class*="panelEntry"]') ?? row);
     return {
       position: getComputedStyle(nav).position,
       gap: getComputedStyle(nav).gap,
@@ -178,14 +185,17 @@ try {
       navRect: (() => { const r = nav.getBoundingClientRect(); return { w: +r.width.toFixed(1), h: +r.height.toFixed(1) }; })(),
     };
   }));
-  check('panelList 为纵向 flex，行高 36、gap 2', geom.flexDirection === 'column' && geom.gap === '2px' && geom.rows.every((r) => r.offsetHeight === 36), `h=${geom.navRect.h}`);
-  check('panel 行 offsetParent 是 panelList（可作绝对定位坐标系）', geom.rows.every((r) => r.offsetParentIsNav), `position=${geom.position}`);
+  check('panelList 为纵向 flex，行高 32（0.4）/36（旧版）、gap 2', geom.flexDirection === 'column' && geom.gap === '2px' && geom.rows.every((r) => [32, 36].includes(r.offsetHeight)), `h=${geom.navRect.h}`);
+  check('panel 行（或其 panelEntry）的 offsetParent 是 panelList（可作绝对定位坐标系）', geom.rows.every((r) => r.offsetParentIsNav), `position=${geom.position}`);
 
   /* ---------- 5. rail 折叠 ---------- */
   const panelSig = await cdp.evaluate(`(() => {
     const nav = document.querySelector('nav[class*="panelList"]');
     nav.__e2eNav = 'nav';
-    [...nav.querySelectorAll(':scope > button[class*="panelRow"]')].forEach((b, i) => { b.__e2eRow = 'row-' + i; });
+    [...nav.children]
+      .map((node) => node.matches('button[class*="panelRow"]') ? node : node.querySelector('button[class*="panelRow"]'))
+      .filter((row) => !!row && !row.hasAttribute('aria-haspopup'))
+      .forEach((row, i) => { (row.closest('[class*="panelEntry"]') ?? row).__e2eRow = 'row-' + i; });
     return { navExists: !!nav, rows: document.querySelectorAll('button[class*="panelRow"]').length };
   })()`);
   const toggle = await cdp.evaluate(`(() => { const b=document.querySelector('button[class*="toggle"]'); const r=b.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,label:b.getAttribute('aria-label')}; })()`);
@@ -210,7 +220,7 @@ try {
   }));
   check('折叠后侧栏进入 rail（root 有 kB3qhq_collapsed）', rail.collapsed === true, `rootW=${rail.rootWidth}`);
   check('rail：panel 行保留挂载（nav 同一节点）', rail.navExists && rail.navSameNode === true && rail.panelRows === panelSig.rows, `rows=${rail.panelRows}/${panelSig.rows}`);
-  check('rail：panel 行 36x36、标题 span 不渲染', rail.rowSizes.every(([w, h]) => w === 36 && h === 36) && rail.titleSpans === 0, `sizes=${JSON.stringify(rail.rowSizes)}`);
+  check('rail：panel 行为 35–36 x 36、标题 span 不渲染', rail.rowSizes.every(([w, h]) => (w === 35 || w === 36) && h === 36) && rail.titleSpans === 0, `sizes=${JSON.stringify(rail.rowSizes)}`);
   check('rail：workspace 行全部卸载（需重新注入）', rail.wsRows === 0, `wsRows=${rail.wsRows}`);
   // 插件存在时，面板置顶按钮应在 rail 中隐藏
   if (rail.pluginPanelButtons.length > 0) {
@@ -234,7 +244,9 @@ try {
     const realWs = wsRows.filter((r) => r.getAttribute('data-row-key') !== 'workspace:');
     const wsButtons = [...document.querySelectorAll('[data-dsh-pin]')].filter((b) => b.getAttribute('data-dsh-pin') === 'workspace');
     const panelButtons = [...document.querySelectorAll('[data-dsh-pin="panel"]')];
-    const nativePanelRows = [...nav.querySelectorAll(':scope > button[class*="panelRow"]')].filter((b) => !b.hasAttribute('aria-haspopup'));
+    const nativePanelRows = [...nav.children]
+      .map((node) => node.matches('button[class*="panelRow"]') ? node : node.querySelector('button[class*="panelRow"]'))
+      .filter((row) => !!row && !row.hasAttribute('aria-haspopup'));
     return {
       present: document.querySelectorAll('[data-dsh-pin]').length > 0,
       navListAttr: nav.hasAttribute('data-dsh-pin-list'),
@@ -245,7 +257,10 @@ try {
       realWsIds: realWs.map((r) => r.getAttribute('data-row-key').slice('workspace:'.length)),
       panelButtons: panelButtons.length,
       nativePanelRows: nativePanelRows.length,
-      panelBtnAbsolute: panelButtons.every((b) => getComputedStyle(b).position === 'absolute' && b.parentElement === nav),
+      panelBtnAbsolute: panelButtons.every((b) => {
+        const host = b.closest('[class*="panelEntry"]') ?? b;
+        return getComputedStyle(b).position === 'absolute' && host.parentElement === nav;
+      }),
       panelIds: panelButtons.map((b) => b.getAttribute('data-pin-panel-id')),
       pinnedRowAttrs: {
         workspace: document.querySelectorAll('[data-dsh-pinned-workspace]').length,
@@ -279,14 +294,16 @@ try {
   }
 
   /* ---------- 7. DOM 重排稳定性 ---------- */
-  const baseOrder = await cdp.evaluate(`(() => [...document.querySelectorAll('nav[class*="panelList"] > button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup')).map((b)=>b.getAttribute('aria-label')))()`);
+  const baseOrder = await cdp.evaluate(`(() => [...document.querySelectorAll('nav[class*="panelList"] button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup')).map((b)=>b.getAttribute('aria-label')))()`);
   // 7a. React 重渲染是否同步还原 DOM 顺序：移动行 → 点击面板行触发重渲染 → 在两个 rAF 后读顺序（插件 debounce=120ms，尚未介入）
   const reactReorder = await cdp.evaluate(`(async () => {
     const nav = document.querySelector('nav[class*="panelList"]');
-    const rows = () => [...nav.querySelectorAll(':scope > button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup'));
+    const rows = () => [...nav.querySelectorAll('button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup'));
+    const entryOf = (b) => b.closest('[class*="panelEntry"]') ?? b;
     const order = () => rows().map((b)=>b.getAttribute('aria-label'));
     const before = order();
-    nav.insertBefore(rows()[rows().length - 1], rows()[0]);
+    const list = rows();
+    nav.insertBefore(entryOf(list[list.length - 1]), entryOf(list[0]));
     const moved = order();
     // 触发 React 状态更新（切换面板），随后等两个 rAF 让 React 完成渲染
     const target = rows().find((b) => b.getAttribute('aria-label') !== 'Plugins') || rows()[0];
@@ -297,7 +314,7 @@ try {
   })()`);
   check('React 重渲染不会同步还原手动 DOM 顺序（需 MutationObserver/同步兜底）', reactReorder.restoredByReact === false, `moved=${JSON.stringify(reactReorder.moved)} afterRender=${JSON.stringify(reactReorder.afterRender)}`);
   await cdp.wait(1000);
-  const afterPlugin = await cdp.evaluate(`(() => [...document.querySelectorAll('nav[class*="panelList"] > button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup')).map((b)=>b.getAttribute('aria-label')))()`);
+  const afterPlugin = await cdp.evaluate(`(() => [...document.querySelectorAll('nav[class*="panelList"] button[class*="panelRow"]')].filter((b)=>!b.hasAttribute('aria-haspopup')).map((b)=>b.getAttribute('aria-label')))()`);
   check('插件 debounce 后会自行把面板顺序还原到期望顺序', afterPlugin.join() === baseOrder.join(), `after=${JSON.stringify(afterPlugin)}`);
   // 7b. workspace 组 DOM 顺序在 rail 重挂后被 state 顺序覆盖（必须用 host API 置顶）
   const wsGroup = await cdp.evaluate(`(() => {

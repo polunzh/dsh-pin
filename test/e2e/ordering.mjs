@@ -17,7 +17,7 @@
  * 退出码：0 全部通过，1 有 FAIL。
  */
 
-import { CDP } from './cdp.mjs';
+import { CDP, dismissBlockingDialogs } from './cdp.mjs';
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -71,6 +71,7 @@ async function resetStorage(keys) {
   await cdp.wait(1200);
   await waitFor(READY, 30000);
   await cdp.setViewport(1440, 960);
+  await dismissBlockingDialogs(cdp);
   await warmPointer();
 }
 
@@ -222,6 +223,7 @@ try {
   await cdp.navigate(undefined, { settleMs: 4500 });
   await cdp.setViewport(1440, 960);
   await waitFor(READY, 30000);
+  await dismissBlockingDialogs(cdp);
   await cdp.evaluate(
     `(window.__dshPin && typeof window.__dshPin.setSidebarLayout === 'function') ? window.__dshPin.setSidebarLayout('stacked') : null`,
   ).catch(() => {});
@@ -256,6 +258,7 @@ try {
 
     await cdp.navigate(undefined, { settleMs: 4000 });
     await waitFor(READY, 30000);
+    await dismissBlockingDialogs(cdp);
     await warmPointer();
     const persisted = await snapshot();
     check('刷新后保持拖动后的顺序', persisted.order[0] === ids[1], JSON.stringify(persisted.order));

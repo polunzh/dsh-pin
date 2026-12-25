@@ -441,6 +441,11 @@ nav[${ATTR.panelSectionMoved}] {
 nav[${ATTR.panelSectionMoved}][hidden] {
   display: none !important;
 }
+/* rail 里不给插件列表预留滚动条槽：宿主栏宽只有 56px，stable 的槽会再吃掉
+ * 几个像素，把面板行压得比原生「More」行窄。 */
+nav[${ATTR.panelSectionMoved}][${ATTR.panelSectionRail}] {
+  scrollbar-gutter: auto;
+}
 [${ATTR.panelSectionOrigin}] {
   display: none !important;
 }

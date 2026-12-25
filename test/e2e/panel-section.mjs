@@ -13,7 +13,7 @@
  * 退出码：0 全部通过（允许 SKIP），1 有 FAIL。
  */
 
-import { CDP } from './cdp.mjs';
+import { CDP, dismissBlockingDialogs } from './cdp.mjs';
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -92,6 +92,8 @@ try {
   await cdp.navigate(undefined, { settleMs: 4500 });
   await cdp.setViewport(1440, 960);
   await cdp.waitFor(READY, { timeoutMs: 30000 });
+  await dismissBlockingDialogs(cdp);
+  await cdp.wait(300);
   // 上一轮用例可能把布局留在并排档：顶部插件区的断言只在上下堆叠下成立。
   await cdp.evaluate(`(window.__dshPin && typeof window.__dshPin.setSidebarLayout === 'function') ? window.__dshPin.setSidebarLayout('stacked') : null`).catch(() => {});
   await cdp.wait(700);
@@ -146,6 +148,7 @@ try {
   await cdp.wait(150);
   await cdp.navigate(undefined, { settleMs: 4500 });
   await cdp.waitFor(READY, { timeoutMs: 30000 });
+  await dismissBlockingDialogs(cdp);
   const afterReload = await cdp.evaluate(pageExpr(inspectSection));
   check(
     '刷新后仍保持收起状态',
